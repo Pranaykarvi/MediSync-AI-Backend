@@ -1,0 +1,387 @@
+[
+  {
+    "id": "RX-2026-001",
+    "caseId": "CASE-001",
+    "patientId": "PAT-001",
+    "patientName": "Rajesh Kumar",
+    "doctorId": "DOC-003",
+    "doctorName": "Dr. Suresh Agarwal",
+    "diagnosisName": "Plasmodium falciparum malaria (presumptive, pending smear)",
+    "diagnosisIcdCode": "1F40.0",
+    "drugs": [
+      {
+        "id": "DRUG-001-01",
+        "brandName": "Coartem",
+        "genericName": "Artemether + Lumefantrine",
+        "dosage": "80/480 mg per dose (4 tablets)",
+        "frequency": "0h, 8h, 24h, 36h, 48h, 60h",
+        "duration": "3 days",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 120,
+        "specialInstructions": "Take with fatty food or milk for optimal absorption"
+      },
+      {
+        "id": "DRUG-001-02",
+        "brandName": "Calpol",
+        "genericName": "Paracetamol",
+        "dosage": "500 mg",
+        "frequency": "Every 6 hours PRN fever (max 4 g/day)",
+        "duration": "5 days",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 8,
+        "specialInstructions": "Avoid NSAIDs until dengue excluded"
+      },
+      {
+        "id": "DRUG-001-03",
+        "brandName": "Electral",
+        "genericName": "Oral Rehydration Salts (WHO formula)",
+        "dosage": "1 sachet in 1 L clean water",
+        "frequency": "After each episode of vomiting",
+        "duration": "5 days",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 5
+      }
+    ],
+    "issuedAt": "2026-07-04T16:51:43.795Z",
+    "validUntil": "2026-07-11T16:51:43.795Z",
+    "status": "active",
+    "qrCodeData": "MEDISYNC:RX-2026-001:PAT-001:1F40.0",
+    "followUpDays": 3,
+    "notes": "Repeat peripheral smear at 48h. Monitor platelets daily."
+  },
+  {
+    "id": "RX-2026-002",
+    "caseId": "CASE-002",
+    "patientId": "PAT-003",
+    "patientName": "Mohammad Salim",
+    "doctorId": "DOC-006",
+    "doctorName": "Dr. Farhan Siddiqui",
+    "diagnosisName": "Community-acquired pneumonia with COPD exacerbation",
+    "diagnosisIcdCode": "CA40.0",
+    "drugs": [
+      {
+        "id": "DRUG-002-01",
+        "brandName": "Azithral",
+        "genericName": "Azithromycin",
+        "dosage": "500 mg",
+        "frequency": "Once daily",
+        "duration": "5 days",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 85
+      },
+      {
+        "id": "DRUG-002-02",
+        "brandName": "Ceftum",
+        "genericName": "Ceftriaxone",
+        "dosage": "1 g",
+        "frequency": "Once daily IV",
+        "duration": "7 days",
+        "route": "iv",
+        "isNlem": true,
+        "estimatedCostINR": 180,
+        "specialInstructions": "Switch to oral when clinically stable and afebrile 24h"
+      },
+      {
+        "id": "DRUG-002-03",
+        "brandName": "Duolin",
+        "genericName": "Ipratropium + Salbutamol",
+        "dosage": "2.5 ml nebulisation",
+        "frequency": "Every 6 hours",
+        "duration": "7 days",
+        "route": "inhaled",
+        "isNlem": true,
+        "estimatedCostINR": 45
+      },
+      {
+        "id": "DRUG-002-04",
+        "brandName": "Wysolone",
+        "genericName": "Prednisolone",
+        "dosage": "30 mg",
+        "frequency": "Once daily",
+        "duration": "5 days (taper)",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 12,
+        "specialInstructions": "Short course for COPD exacerbation — do not extend beyond 5 days"
+      }
+    ],
+    "issuedAt": "2026-07-04T16:51:43.795Z",
+    "validUntil": "2026-07-14T16:51:43.795Z",
+    "status": "active",
+    "qrCodeData": "MEDISYNC:RX-2026-002:PAT-003:CA40.0",
+    "followUpDays": 7,
+    "notes": "Sepsis protocol active. Blood cultures ×2 sent. SpO2 target 88–92%."
+  },
+  {
+    "id": "RX-2026-003",
+    "caseId": "CASE-003",
+    "patientId": "PAT-002",
+    "patientName": "Priya Iyer",
+    "doctorId": "DOC-007",
+    "doctorName": "Dr. Lakshmi Venkatesh",
+    "diagnosisName": "Migraine without aura",
+    "diagnosisIcdCode": "8A80.Z",
+    "drugs": [
+      {
+        "id": "DRUG-003-01",
+        "brandName": "Suminat",
+        "genericName": "Sumatriptan",
+        "dosage": "50 mg",
+        "frequency": "At migraine onset; may repeat once after 2h (max 100 mg/24h)",
+        "duration": "As needed",
+        "route": "oral",
+        "isNlem": false,
+        "estimatedCostINR": 95,
+        "specialInstructions": "Max 2 doses per 24 hours. Avoid if chest pain or uncontrolled HTN."
+      },
+      {
+        "id": "DRUG-003-02",
+        "brandName": "Perinorm",
+        "genericName": "Metoclopramide",
+        "dosage": "10 mg",
+        "frequency": "With Sumatriptan dose",
+        "duration": "Acute episode",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 6
+      },
+      {
+        "id": "DRUG-003-03",
+        "brandName": "Ciplar",
+        "genericName": "Propranolol",
+        "dosage": "40 mg",
+        "frequency": "Twice daily",
+        "duration": "3 months (prophylaxis trial)",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 28,
+        "specialInstructions": "Prophylaxis — review efficacy at 4 weeks"
+      }
+    ],
+    "issuedAt": "2026-07-02T16:51:43.795Z",
+    "validUntil": "2026-09-30T16:51:43.795Z",
+    "status": "completed",
+    "qrCodeData": "MEDISYNC:RX-2026-003:PAT-002:8A80.Z",
+    "followUpDays": 28,
+    "notes": "Case closed. Headache diary advised. Avoid known triggers."
+  },
+  {
+    "id": "RX-2026-004",
+    "caseId": "CASE-004",
+    "patientId": "PAT-004",
+    "patientName": "Sunita Devi",
+    "doctorId": "DOC-008",
+    "doctorName": "Dr. Ananya Mishra",
+    "diagnosisName": "Pre-eclampsia with severe features at 32 weeks",
+    "diagnosisIcdCode": "JA24.3",
+    "drugs": [
+      {
+        "id": "DRUG-004-01",
+        "brandName": "Labebet",
+        "genericName": "Labetalol",
+        "dosage": "20 mg IV bolus, then infusion 1–2 mg/min",
+        "frequency": "Titrated to BP target <160/110",
+        "duration": "Until delivery or stabilisation",
+        "route": "iv",
+        "isNlem": true,
+        "estimatedCostINR": 65,
+        "specialInstructions": "Monitor BP q15min during loading. Target SBP 140–150, DBP 90–100."
+      },
+      {
+        "id": "DRUG-004-02",
+        "brandName": "MgSO4",
+        "genericName": "Magnesium sulphate",
+        "dosage": "4 g IV loading over 20 min, then 1 g/h infusion",
+        "frequency": "Continuous infusion ×24h post-delivery",
+        "duration": "Per eclampsia prophylaxis protocol",
+        "route": "iv",
+        "isNlem": true,
+        "estimatedCostINR": 35,
+        "specialInstructions": "Monitor reflexes, RR, urine output. Keep calcium gluconate ready."
+      },
+      {
+        "id": "DRUG-004-03",
+        "brandName": "Folvite",
+        "genericName": "Folic acid",
+        "dosage": "5 mg",
+        "frequency": "Once daily",
+        "duration": "Until delivery",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 4
+      }
+    ],
+    "issuedAt": "2026-07-04T16:51:43.795Z",
+    "validUntil": "2026-07-07T16:51:43.795Z",
+    "status": "active",
+    "qrCodeData": "MEDISYNC:RX-2026-004:PAT-004:JA24.3",
+    "followUpDays": 1,
+    "notes": "Pending obstetric specialist review. Plan delivery if features persist >48h."
+  },
+  {
+    "id": "RX-2026-005",
+    "caseId": "CASE-005",
+    "patientId": "PAT-005",
+    "patientName": "Arjun Mehta",
+    "doctorId": "DOC-009",
+    "doctorName": "Dr. Rajesh Patil",
+    "diagnosisName": "Mediastinal lymphadenopathy — TB vs lymphoma (investigation)",
+    "diagnosisIcdCode": "2C25.Y",
+    "drugs": [
+      {
+        "id": "DRUG-005-01",
+        "brandName": "Calpol",
+        "genericName": "Paracetamol",
+        "dosage": "650 mg",
+        "frequency": "Every 8 hours PRN fever",
+        "duration": "Until diagnosis confirmed",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 10
+      },
+      {
+        "id": "DRUG-005-02",
+        "brandName": "Emeset",
+        "genericName": "Ondansetron",
+        "dosage": "4 mg",
+        "frequency": "Every 8 hours PRN nausea",
+        "duration": "7 days",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 18
+      }
+    ],
+    "issuedAt": "2026-07-03T16:51:43.795Z",
+    "validUntil": "2026-07-17T16:51:43.795Z",
+    "status": "active",
+    "qrCodeData": "MEDISYNC:RX-2026-005:PAT-005:2C25.Y",
+    "followUpDays": 7,
+    "notes": "No empirical anti-TB until tissue diagnosis. EBUS-TBNA scheduled."
+  },
+  {
+    "id": "RX-2026-006",
+    "caseId": "CASE-001",
+    "patientId": "PAT-001",
+    "patientName": "Rajesh Kumar",
+    "doctorId": "DOC-003",
+    "doctorName": "Dr. Suresh Agarwal",
+    "diagnosisName": "Essential hypertension — chronic management",
+    "diagnosisIcdCode": "BA00",
+    "drugs": [
+      {
+        "id": "DRUG-006-01",
+        "brandName": "Amlong",
+        "genericName": "Amlodipine",
+        "dosage": "5 mg",
+        "frequency": "Once daily",
+        "duration": "Long-term",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 22
+      },
+      {
+        "id": "DRUG-006-02",
+        "brandName": "Glynase",
+        "genericName": "Glibenclamide",
+        "dosage": "5 mg",
+        "frequency": "Once daily before breakfast",
+        "duration": "Long-term",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 8,
+        "specialInstructions": "Monitor glucose during acute illness — hypoglycaemia risk"
+      }
+    ],
+    "issuedAt": "2026-06-04T16:51:43.795Z",
+    "validUntil": "2026-09-02T16:51:43.795Z",
+    "status": "active",
+    "qrCodeData": "MEDISYNC:RX-2026-006:PAT-001:BA00",
+    "followUpDays": 90
+  },
+  {
+    "id": "RX-2026-007",
+    "caseId": "CASE-002",
+    "patientId": "PAT-003",
+    "patientName": "Mohammad Salim",
+    "doctorId": "DOC-006",
+    "doctorName": "Dr. Farhan Siddiqui",
+    "diagnosisName": "COPD — maintenance therapy",
+    "diagnosisIcdCode": "CA22.2",
+    "drugs": [
+      {
+        "id": "DRUG-007-01",
+        "brandName": "Tiova",
+        "genericName": "Tiotropium",
+        "dosage": "18 mcg",
+        "frequency": "Once daily via Rotahaler",
+        "duration": "Long-term",
+        "route": "inhaled",
+        "isNlem": true,
+        "estimatedCostINR": 320
+      },
+      {
+        "id": "DRUG-007-02",
+        "brandName": "Deriphyllin",
+        "genericName": "Etophylline + Theophylline",
+        "dosage": "150 mg",
+        "frequency": "Twice daily",
+        "duration": "Long-term",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 35,
+        "specialInstructions": "Avoid macrolides and fluoroquinolones without dose adjustment"
+      }
+    ],
+    "issuedAt": "2026-05-05T16:51:43.795Z",
+    "validUntil": "2026-08-03T16:51:43.795Z",
+    "status": "active",
+    "qrCodeData": "MEDISYNC:RX-2026-007:PAT-003:CA22.0",
+    "followUpDays": 90
+  },
+  {
+    "id": "RX-2026-008",
+    "caseId": "CASE-004",
+    "patientId": "PAT-004",
+    "patientName": "Sunita Devi",
+    "doctorId": "DOC-008",
+    "doctorName": "Dr. Ananya Mishra",
+    "diagnosisName": "Iron deficiency anaemia in pregnancy",
+    "diagnosisIcdCode": "3A00.0",
+    "drugs": [
+      {
+        "id": "DRUG-008-01",
+        "brandName": "Ferrous Sulfate + Folic Acid",
+        "genericName": "Ferrous sulphate 200 mg + Folic acid 1.5 mg",
+        "dosage": "1 tablet",
+        "frequency": "Once daily (preferably empty stomach)",
+        "duration": "3 months",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 12,
+        "specialInstructions": "Take with vitamin C for better absorption. Avoid tea/coffee within 1h."
+      },
+      {
+        "id": "DRUG-008-02",
+        "brandName": "Calcium Sandoz",
+        "genericName": "Calcium carbonate 500 mg + Vitamin D3 250 IU",
+        "dosage": "1 tablet",
+        "frequency": "Once daily at bedtime",
+        "duration": "Until delivery",
+        "route": "oral",
+        "isNlem": true,
+        "estimatedCostINR": 24,
+        "specialInstructions": "Separate from iron by ≥2 hours"
+      }
+    ],
+    "issuedAt": "2026-06-20T16:51:43.795Z",
+    "validUntil": "2026-09-18T16:51:43.795Z",
+    "status": "active",
+    "qrCodeData": "MEDISYNC:RX-2026-008:PAT-004:3A00.0",
+    "followUpDays": 28,
+    "notes": "Repeat Hb at 28 weeks. Target Hb ≥11 g/dL."
+  }
+]

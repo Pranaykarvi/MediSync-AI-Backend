@@ -1,0 +1,134 @@
+[
+  {
+    "id": "AUDIT-001",
+    "timestamp": "2024-01-15T10:15:00Z",
+    "actor": "Dr. Priya Sharma",
+    "actorRole": "doctor",
+    "actionType": "DIAGNOSIS_ACCEPTED",
+    "entityType": "DiagnosisCandidate",
+    "entityId": "DIAG-001",
+    "description": "Accepted STEMI diagnosis for case CASE-2024-001. Note: Activating cath lab immediately.",
+    "ipAddress": "192.168.1.101"
+  },
+  {
+    "id": "AUDIT-002",
+    "timestamp": "2024-01-15T10:14:00Z",
+    "actor": "Dr. Priya Sharma",
+    "actorRole": "doctor",
+    "actionType": "DIAGNOSIS_REJECTED",
+    "entityType": "DiagnosisCandidate",
+    "entityId": "DIAG-002",
+    "description": "Rejected NSTEMI diagnosis for case CASE-2024-001. Note: ECG confirms STEMI pattern.",
+    "ipAddress": "192.168.1.101"
+  },
+  {
+    "id": "AUDIT-003",
+    "timestamp": "2024-01-15T10:10:00Z",
+    "actor": "system",
+    "actorRole": "system",
+    "actionType": "PIPELINE_COMPLETED",
+    "entityType": "Case",
+    "entityId": "CASE-2024-001",
+    "description": "AI diagnostic pipeline completed for case CASE-2024-001. 8 agents finished in 600ms.",
+    "ipAddress": "10.0.0.1"
+  },
+  {
+    "id": "AUDIT-004",
+    "timestamp": "2024-01-15T10:02:00Z",
+    "actor": "system",
+    "actorRole": "system",
+    "actionType": "PIPELINE_TRIGGERED",
+    "entityType": "Case",
+    "entityId": "CASE-2024-001",
+    "description": "AI diagnostic pipeline triggered for case CASE-2024-001.",
+    "ipAddress": "10.0.0.1"
+  },
+  {
+    "id": "AUDIT-005",
+    "timestamp": "2024-01-15T10:00:00Z",
+    "actor": "Dr. Priya Sharma",
+    "actorRole": "doctor",
+    "actionType": "CASE_CREATED",
+    "entityType": "Case",
+    "entityId": "CASE-2024-001",
+    "description": "New case created for patient PAT-001 (Rajesh Kumar). Chief complaint: Severe chest pain.",
+    "ipAddress": "192.168.1.101"
+  },
+  {
+    "id": "AUDIT-006",
+    "timestamp": "2024-01-15T09:45:00Z",
+    "actor": "Rekha Verma",
+    "actorRole": "nurse",
+    "actionType": "VITALS_RECORDED",
+    "entityType": "Vitals",
+    "entityId": "VIT-001",
+    "description": "Vitals recorded for patient PAT-001. BP: 158/96, HR: 102, SpO2: 94%.",
+    "ipAddress": "192.168.1.105"
+  },
+  {
+    "id": "AUDIT-007",
+    "timestamp": "2024-01-15T09:00:00Z",
+    "actor": "Dr. Arjun Mehta",
+    "actorRole": "doctor",
+    "actionType": "ALERT_REVIEWED",
+    "entityType": "Alert",
+    "entityId": "ALERT-003",
+    "description": "Critical lab alert reviewed: Platelet count 68,000 for patient PAT-002.",
+    "ipAddress": "192.168.1.102"
+  },
+  {
+    "id": "AUDIT-008",
+    "timestamp": "2024-01-15T08:30:00Z",
+    "actor": "Dr. Priya Sharma",
+    "actorRole": "doctor",
+    "actionType": "ALERT_REVIEWED",
+    "entityType": "Alert",
+    "entityId": "ALERT-004",
+    "description": "Drug interaction alert reviewed for patient PAT-003. Furosemide-Metformin interaction noted.",
+    "ipAddress": "192.168.1.101"
+  },
+  {
+    "id": "AUDIT-009",
+    "timestamp": "2024-01-15T08:00:00Z",
+    "actor": "Dr. Arjun Mehta",
+    "actorRole": "doctor",
+    "actionType": "ALERT_DISMISSED",
+    "entityType": "Alert",
+    "entityId": "ALERT-006",
+    "description": "Guideline deviation alert dismissed for patient PAT-004. CURB-65 score confirms outpatient treatment.",
+    "ipAddress": "192.168.1.102"
+  },
+  {
+    "id": "AUDIT-010",
+    "timestamp": "2024-01-15T11:00:00Z",
+    "actor": "Dr. Priya Sharma",
+    "actorRole": "doctor",
+    "actionType": "PRESCRIPTION_ISSUED",
+    "entityType": "Prescription",
+    "entityId": "RX-2024-001",
+    "description": "Prescription issued for patient PAT-001. 4 drugs prescribed for STEMI management.",
+    "ipAddress": "192.168.1.101"
+  },
+  {
+    "id": "AUDIT-011",
+    "timestamp": "2024-01-14T09:00:00Z",
+    "actor": "Suresh Rajan",
+    "actorRole": "admin",
+    "actionType": "USER_INVITED",
+    "entityType": "User",
+    "entityId": "NURSE-002",
+    "description": "New user invited: Anand Kumar (nurse). Email: anand.kumar@medisync.ai.",
+    "ipAddress": "192.168.1.100"
+  },
+  {
+    "id": "AUDIT-012",
+    "timestamp": "2024-01-14T10:00:00Z",
+    "actor": "Meena Devi",
+    "actorRole": "asha_worker",
+    "actionType": "PATIENT_REGISTERED",
+    "entityType": "Patient",
+    "entityId": "PAT-006",
+    "description": "New patient registered: Ananya Krishnan. ABHA ID: ABHA-67-8901-2345.",
+    "ipAddress": "10.1.2.34"
+  }
+]

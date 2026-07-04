@@ -1,0 +1,125 @@
+[
+  {
+    "id": "PAT-001",
+    "abhaId": "45381276903412",
+    "name": "Rajesh Kumar",
+    "age": 54,
+    "gender": "male",
+    "dateOfBirth": "1972-03-18",
+    "contact": "+91-9829012345",
+    "language": "Hindi",
+    "location": {
+      "district": "Jaipur",
+      "state": "Rajasthan",
+      "pincode": "303001",
+      "tier": "rural"
+    },
+    "chronicConditions": [
+      "Hypertension",
+      "Type 2 Diabetes Mellitus"
+    ],
+    "allergies": [
+      "Sulfonamides"
+    ],
+    "bloodGroup": "B+",
+    "totalCases": 3,
+    "lastVisit": "2026-07-04T06:30:00Z",
+    "registeredAt": "2024-11-12T09:00:00Z"
+  },
+  {
+    "id": "PAT-002",
+    "name": "Priya Iyer",
+    "age": 34,
+    "gender": "female",
+    "dateOfBirth": "1992-07-09",
+    "contact": "+91-9445678123",
+    "language": "Tamil",
+    "location": {
+      "district": "Chennai",
+      "state": "Tamil Nadu",
+      "pincode": "600028",
+      "tier": "urban"
+    },
+    "chronicConditions": [],
+    "allergies": [
+      "Codeine"
+    ],
+    "bloodGroup": "O+",
+    "totalCases": 2,
+    "lastVisit": "2026-07-02T11:15:00Z",
+    "registeredAt": "2025-03-20T10:30:00Z"
+  },
+  {
+    "id": "PAT-003",
+    "abhaId": "78902341657890",
+    "name": "Mohammad Salim",
+    "age": 67,
+    "gender": "male",
+    "dateOfBirth": "1959-01-22",
+    "contact": "+91-9336547890",
+    "language": "Hindi/Urdu",
+    "location": {
+      "district": "Lucknow",
+      "state": "Uttar Pradesh",
+      "pincode": "226010",
+      "tier": "semi-urban"
+    },
+    "chronicConditions": [
+      "Chronic Obstructive Pulmonary Disease",
+      "Hypertension"
+    ],
+    "allergies": [
+      "Beta-blockers (bronchospasm)",
+      "Aspirin"
+    ],
+    "bloodGroup": "A+",
+    "totalCases": 11,
+    "lastVisit": "2026-07-04T08:00:00Z",
+    "registeredAt": "2023-06-05T08:45:00Z"
+  },
+  {
+    "id": "PAT-004",
+    "name": "Sunita Devi",
+    "age": 28,
+    "gender": "female",
+    "dateOfBirth": "1998-04-14",
+    "contact": "+91-9876543210",
+    "language": "Bhojpuri/Hindi",
+    "location": {
+      "district": "Patna",
+      "state": "Bihar",
+      "pincode": "801503",
+      "tier": "rural"
+    },
+    "chronicConditions": [
+      "Primigravida — first pregnancy (G1P0, 32 weeks)"
+    ],
+    "allergies": [],
+    "bloodGroup": "B+",
+    "totalCases": 1,
+    "lastVisit": "2026-07-04T07:45:00Z",
+    "registeredAt": "2026-05-10T07:00:00Z"
+  },
+  {
+    "id": "PAT-005",
+    "abhaId": "52893407124678",
+    "name": "Arjun Mehta",
+    "age": 42,
+    "gender": "male",
+    "dateOfBirth": "1984-09-30",
+    "contact": "+91-9821098765",
+    "language": "Marathi/English",
+    "location": {
+      "district": "Mumbai",
+      "state": "Maharashtra",
+      "pincode": "400001",
+      "tier": "urban"
+    },
+    "chronicConditions": [],
+    "allergies": [],
+    "bloodGroup": "O+",
+    "totalCases": 1,
+    "lastVisit": "2026-07-03T14:30:00Z",
+    "registeredAt": "2026-06-28T16:00:00Z"
+  }
+]

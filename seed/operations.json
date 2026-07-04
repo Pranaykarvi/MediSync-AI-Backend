@@ -1,0 +1,258 @@
+{
+  "beds": [
+    {
+      "wardName": "CCU",
+      "bedNumber": "CCU-01",
+      "patientName": "Rajesh Kumar",
+      "admittedAt": "2024-01-15T10:00:00Z",
+      "riskScore": 0.87,
+      "isOccupied": true
+    },
+    {
+      "wardName": "CCU",
+      "bedNumber": "CCU-02",
+      "patientName": "Mohammed Akhtar",
+      "admittedAt": "2024-01-15T07:00:00Z",
+      "riskScore": 0.71,
+      "isOccupied": true
+    },
+    {
+      "wardName": "CCU",
+      "bedNumber": "CCU-03",
+      "isOccupied": false
+    },
+    {
+      "wardName": "CCU",
+      "bedNumber": "CCU-04",
+      "patientName": "Ananya Krishnan",
+      "admittedAt": "2024-01-14T18:00:00Z",
+      "riskScore": 0.45,
+      "isOccupied": true
+    },
+    {
+      "wardName": "General Ward A",
+      "bedNumber": "GWA-01",
+      "patientName": "Sunita Devi",
+      "admittedAt": "2024-01-15T08:30:00Z",
+      "riskScore": 0.58,
+      "isOccupied": true
+    },
+    {
+      "wardName": "General Ward A",
+      "bedNumber": "GWA-02",
+      "isOccupied": false
+    },
+    {
+      "wardName": "General Ward A",
+      "bedNumber": "GWA-03",
+      "patientName": "Lakshmi Rao",
+      "admittedAt": "2024-01-14T14:00:00Z",
+      "riskScore": 0.22,
+      "isOccupied": true
+    },
+    {
+      "wardName": "General Ward A",
+      "bedNumber": "GWA-04",
+      "isOccupied": false
+    },
+    {
+      "wardName": "General Ward A",
+      "bedNumber": "GWA-05",
+      "patientName": "Pradeep Joshi",
+      "admittedAt": "2024-01-13T09:00:00Z",
+      "riskScore": 0.34,
+      "isOccupied": true
+    },
+    {
+      "wardName": "General Ward B",
+      "bedNumber": "GWB-01",
+      "isOccupied": false
+    },
+    {
+      "wardName": "General Ward B",
+      "bedNumber": "GWB-02",
+      "patientName": "Fatima Begum",
+      "admittedAt": "2024-01-14T22:00:00Z",
+      "riskScore": 0.41,
+      "isOccupied": true
+    },
+    {
+      "wardName": "General Ward B",
+      "bedNumber": "GWB-03",
+      "isOccupied": false
+    },
+    {
+      "wardName": "ICU",
+      "bedNumber": "ICU-01",
+      "patientName": "Balram Yadav",
+      "admittedAt": "2024-01-14T02:00:00Z",
+      "riskScore": 0.93,
+      "isOccupied": true
+    },
+    {
+      "wardName": "ICU",
+      "bedNumber": "ICU-02",
+      "isOccupied": false
+    },
+    {
+      "wardName": "ICU",
+      "bedNumber": "ICU-03",
+      "patientName": "Geeta Singh",
+      "admittedAt": "2024-01-15T01:00:00Z",
+      "riskScore": 0.89,
+      "isOccupied": true
+    },
+    {
+      "wardName": "Paediatric Ward",
+      "bedNumber": "PW-01",
+      "isOccupied": false
+    },
+    {
+      "wardName": "Paediatric Ward",
+      "bedNumber": "PW-02",
+      "patientName": "Aryan Sharma (5y)",
+      "admittedAt": "2024-01-14T11:00:00Z",
+      "riskScore": 0.28,
+      "isOccupied": true
+    },
+    {
+      "wardName": "Paediatric Ward",
+      "bedNumber": "PW-03",
+      "isOccupied": false
+    }
+  ],
+  "otSchedule": [
+    {
+      "id": "OT-001",
+      "patientName": "Rajesh Kumar",
+      "procedure": "Percutaneous Coronary Intervention (PCI)",
+      "scheduledAt": "2024-01-15T13:00:00Z",
+      "surgeon": "Dr. Ramesh Gupta",
+      "status": "scheduled"
+    },
+    {
+      "id": "OT-002",
+      "patientName": "Kamlesh Patel",
+      "procedure": "Laparoscopic Cholecystectomy",
+      "scheduledAt": "2024-01-15T09:00:00Z",
+      "surgeon": "Dr. Sunil Rao",
+      "status": "completed"
+    },
+    {
+      "id": "OT-003",
+      "patientName": "Geeta Singh",
+      "procedure": "Emergency Appendectomy",
+      "scheduledAt": "2024-01-15T11:30:00Z",
+      "surgeon": "Dr. Sunil Rao",
+      "status": "in_progress"
+    },
+    {
+      "id": "OT-004",
+      "patientName": "Balram Yadav",
+      "procedure": "Craniotomy for Subdural Hematoma",
+      "scheduledAt": "2024-01-15T16:00:00Z",
+      "surgeon": "Dr. Vivek Iyer",
+      "status": "scheduled"
+    },
+    {
+      "id": "OT-005",
+      "patientName": "Usha Reddy",
+      "procedure": "Total Knee Replacement",
+      "scheduledAt": "2024-01-15T08:00:00Z",
+      "surgeon": "Dr. Mohan Das",
+      "status": "cancelled"
+    }
+  ],
+  "pharmacy": [
+    {
+      "drugName": "Aspirin 75mg",
+      "stock": 2400,
+      "minStock": 500,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Metformin 500mg",
+      "stock": 1800,
+      "minStock": 600,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Amlodipine 5mg",
+      "stock": 320,
+      "minStock": 400,
+      "isLowStock": true
+    },
+    {
+      "drugName": "Atorvastatin 40mg",
+      "stock": 1200,
+      "minStock": 400,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Clopidogrel 75mg",
+      "stock": 185,
+      "minStock": 300,
+      "isLowStock": true
+    },
+    {
+      "drugName": "Paracetamol 500mg",
+      "stock": 5600,
+      "minStock": 1000,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Amoxicillin 500mg",
+      "stock": 890,
+      "minStock": 500,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Heparin 5000 IU/mL (vial)",
+      "stock": 48,
+      "minStock": 100,
+      "isLowStock": true
+    },
+    {
+      "drugName": "Pantoprazole 40mg",
+      "stock": 650,
+      "minStock": 300,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Furosemide 40mg",
+      "stock": 780,
+      "minStock": 400,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Insulin Glargine 100 IU/mL",
+      "stock": 62,
+      "minStock": 80,
+      "isLowStock": true
+    },
+    {
+      "drugName": "Ondansetron 4mg",
+      "stock": 940,
+      "minStock": 300,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Morphine 10mg/mL (ampoule)",
+      "stock": 22,
+      "minStock": 50,
+      "isLowStock": true
+    },
+    {
+      "drugName": "ORS Sachet",
+      "stock": 3200,
+      "minStock": 1000,
+      "isLowStock": false
+    },
+    {
+      "drugName": "Dexamethasone 4mg/mL",
+      "stock": 180,
+      "minStock": 200,
+      "isLowStock": true
+    }
+  ]
+}
