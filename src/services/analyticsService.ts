@@ -39,26 +39,42 @@ export async function getAgentDisagreement(_orgId?: string): Promise<AgentDisagr
   return analytics.agentDisagreement as AgentDisagreementDataPoint[]
 }
 
+interface CaseWithDifferential {
+  department?: string
+  differential?: Array<{ doctorDecision?: string; doctorNote?: string }>
+}
+
+function hasDifferential(value: unknown): value is CaseWithDifferential {
+  return typeof value === 'object' && value !== null
+}
+
 export async function getOverrideAnalysis(_orgId?: string): Promise<OverrideAnalysisDataPoint[]> {
-  const summary = await getAnalyticsSummary(_orgId)
-  return [
-    {
-      department: 'General Medicine',
-      overrideRate: summary.doctorOverrideRate,
-      totalDecisions: 42,
-      topOverrideReason: 'Clinical intuition differs from AI ranking',
-    },
-    {
-      department: 'Pulmonology',
-      overrideRate: 12.5,
-      totalDecisions: 16,
-      topOverrideReason: 'Comorbidity not captured in initial differential',
-    },
-    {
-      department: 'Obstetrics',
-      overrideRate: 8.0,
-      totalDecisions: 25,
-      topOverrideReason: 'Guideline update not yet in knowledge base',
-    },
-  ]
+  // Computed live from case differentials: a decision counts as an override
+  // when the clinician rejected or modified an AI-ranked diagnosis.
+  const cases = (await repository.listCases()).filter(hasDifferential)
+  const byDepartment = new Map<string, { decisions: number; overrides: number; note?: string }>()
+
+  for (const c of cases) {
+    const department = c.department || 'General Medicine'
+    for (const d of c.differential ?? []) {
+      const decision = d.doctorDecision
+      if (!decision || decision === 'pending') continue
+      const entry = byDepartment.get(department) ?? { decisions: 0, overrides: 0 }
+      entry.decisions += 1
+      if (decision === 'rejected' || decision === 'modified') {
+        entry.overrides += 1
+        if (d.doctorNote) entry.note = d.doctorNote
+      }
+      byDepartment.set(department, entry)
+    }
+  }
+
+  return Array.from(byDepartment.entries())
+    .map(([department, { decisions, overrides, note }]) => ({
+      department,
+      overrideRate: decisions > 0 ? Math.round((overrides / decisions) * 1000) / 10 : 0,
+      totalDecisions: decisions,
+      topOverrideReason: note ?? 'Clinician judgement',
+    }))
+    .sort((a, b) => b.overrideRate - a.overrideRate)
 }

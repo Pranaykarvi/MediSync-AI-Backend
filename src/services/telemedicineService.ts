@@ -85,11 +85,25 @@ export async function updateSession(
   return updated
 }
 
+interface SpecialistUser {
+  id: string
+  name: string
+  specialty?: string
+  role?: string
+  isActive?: boolean
+}
+
+function isSpecialistUser(value: unknown): value is SpecialistUser {
+  return typeof value === 'object' && value !== null && 'name' in value
+}
+
 export async function listSpecialists(): Promise<Array<{ id: string; name: string; specialty: string }>> {
-  return [
-    { id: 'spec-001', name: 'Dr. Meera Nair', specialty: 'Cardiology' },
-    { id: 'spec-002', name: 'Dr. Vikram Singh', specialty: 'Pulmonology' },
-    { id: 'spec-003', name: 'Dr. Ananya Patel', specialty: 'Neurology' },
-    { id: 'spec-004', name: 'Dr. Ravi Shankar', specialty: 'Infectious Disease' },
-  ]
+  const users = (await repository.listUsers()).filter(isSpecialistUser)
+  return users
+    .filter((u) => u.isActive !== false && (u.specialty || u.role === 'specialist'))
+    .map((u) => ({
+      id: u.id,
+      name: u.name,
+      specialty: u.specialty ?? 'General Medicine',
+    }))
 }
