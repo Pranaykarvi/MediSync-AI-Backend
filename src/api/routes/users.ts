@@ -1,0 +1,66 @@
+import { Router } from 'express'
+import { asyncHandler } from '../../middleware/errorHandler'
+import * as userService from '../../services/userService'
+import { routeParam } from '../../lib/routeParams'
+
+const router = Router()
+
+router.get(
+  '/me',
+  asyncHandler(async (req, res) => {
+    const userId = req.auth?.userId ?? 'dev-user'
+    res.json(await userService.getCurrentUser(userId))
+  })
+)
+
+router.put(
+  '/me',
+  asyncHandler(async (req, res) => {
+    const userId = req.auth?.userId ?? 'dev-user'
+    const actorId = req.auth?.userId ?? 'system'
+    res.json(await userService.updateCurrentUser(userId, req.body, actorId))
+  })
+)
+
+router.get(
+  '/org',
+  asyncHandler(async (_req, res) => {
+    res.json(await userService.getOrgMembers())
+  })
+)
+
+router.get(
+  '/',
+  asyncHandler(async (_req, res) => {
+    res.json(await userService.listUsers())
+  })
+)
+
+router.post(
+  '/invite',
+  asyncHandler(async (req, res) => {
+    const actorId = req.auth?.userId ?? 'system'
+    await userService.inviteUser(req.body.email, req.body.role, actorId)
+    res.status(201).json({ message: 'Invite sent', email: req.body.email })
+  })
+)
+
+router.patch(
+  '/:id/role',
+  asyncHandler(async (req, res) => {
+    const actorId = req.auth?.userId ?? 'system'
+    const updated = await userService.updateUserRole(routeParam(req.params.id), req.body.role, actorId)
+    res.json(updated)
+  })
+)
+
+router.patch(
+  '/:id/deactivate',
+  asyncHandler(async (req, res) => {
+    const actorId = req.auth?.userId ?? 'system'
+    await userService.deactivateUser(routeParam(req.params.id), actorId)
+    res.status(204).send()
+  })
+)
+
+export default router

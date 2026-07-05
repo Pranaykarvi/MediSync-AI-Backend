@@ -1,0 +1,37 @@
+# MediSync AI — Supabase Migrations
+
+SQL files to set up the MediSync AI database on Supabase. Run them **in order** in the Supabase SQL Editor.
+
+## How to run
+
+1. Open your Supabase project → **SQL Editor** → **New query**
+2. Paste the contents of each file below, one at a time, in this order, and click **Run**:
+
+| Order | File | What it creates |
+|-------|------|-----------------|
+| 1 | `001_extensions_and_enums.sql` | `uuid-ossp`, `pg_trgm` extensions |
+| 2 | `002_core_tables.sql` | `organizations`, `users`, `patients`, `cases`, `case_notes`, `uploaded_documents` |
+| 3 | `003_clinical_tables.sql` | Case JSONB columns + `vitals`, `lab_results`, `agent_outputs`, `diagnosis_candidates`, `risk_scores`, `agent_conflicts`, `alerts`, `prescriptions` |
+| 4 | `004_operations_tables.sql` | `telemedicine_sessions`, community health tables, `beds`, `ot_schedule`, `pharmacy_inventory`, `audit_log`, `research_exports` |
+| 5 | `005_indexes.sql` | All indexes |
+| 6 | `006_functions_and_triggers.sql` | `updated_at` triggers + analytics RPC functions |
+
+Every file is **idempotent** — re-running is safe (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, guarded `ALTER`s, `CREATE OR REPLACE FUNCTION`).
+
+## After running
+
+Set these in the backend `.env`:
+
+```
+SUPABASE_URL=https://<your-project>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service role key from Project Settings → API>
+```
+
+The backend **requires** Supabase — it exits at startup with a clear error if these are missing. There is no in-memory/seed fallback anymore.
+
+## Design notes
+
+- **Case sub-entities are JSONB.** The API reads/writes vitals, lab results, agent outputs, the ranked differential, notes, and risk scores as JSON arrays on the `cases` row (`vitals`, `lab_results`, `agent_outputs`, `differential`, `notes`, `risk_scores`, …). The normalized tables (`vitals`, `lab_results`, `agent_outputs`, `diagnosis_candidates`, …) also exist for reporting and future normalization.
+- **`audit_log.entity_id` is TEXT**, not UUID — services log emails and non-UUID ids.
+- **Analytics are computed live** by the RPC functions in `006` (`analytics_summary`, `diagnostic_accuracy_daily`, `case_volume_daily`, `top_conditions`, `agent_disagreement_by_department`, `confidence_calibration`) — no precomputed analytics tables. With an empty database, charts will be empty until real cases flow through the pipeline.
+- **Row Level Security** is not enabled — the backend uses the service-role key, which bypasses RLS. Do not expose the service-role key to any client.

@@ -1,27 +1,60 @@
 import type { NextFunction, Request, Response } from 'express'
+import { ZodError } from 'zod'
+import { logger } from '../lib/logger'
+import { env } from '../config/env'
 
-export class ApiError extends Error {
+export class AppError extends Error {
   constructor(
     public statusCode: number,
-    message: string
+    message: string,
+    public code?: string
   ) {
     super(message)
-    this.name = 'ApiError'
+    this.name = 'AppError'
   }
 }
+
+/** @deprecated Use AppError — kept for existing route compatibility */
+export const ApiError = AppError
 
 export function errorHandler(
   err: unknown,
   _req: Request,
   res: Response,
   _next: NextFunction
-) {
-  if (err instanceof ApiError) {
-    res.status(err.statusCode).json({ error: err.message })
+): void {
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: 'Validation Error',
+      issues: err.issues.map((issue) => ({
+        field: issue.path.join('.'),
+        message: issue.message,
+      })),
+    })
     return
   }
-  console.error(err)
-  res.status(500).json({ error: 'Internal server error' })
+
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+    })
+    return
+  }
+
+  logger.error('Unhandled error', {
+    error: err instanceof Error ? err.message : String(err),
+  })
+
+  res.status(500).json({
+    error: 'Internal server error',
+    message:
+      env.NODE_ENV === 'development'
+        ? err instanceof Error
+          ? err.message
+          : String(err)
+        : 'Something went wrong',
+  })
 }
 
 export function asyncHandler(
