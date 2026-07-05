@@ -73,7 +73,7 @@ export async function getCurrentUser(userId: string): Promise<UserRecord> {
     return {
       id: userId,
       clerkId: userId,
-      email: 'dev@medisync.ai',
+      email: 'dev@medisync.space',
       name: 'Dev User',
       role: 'doctor',
       orgId: 'org-default',

@@ -23,7 +23,7 @@ const envSchema = z.object({
   CLERK_PUBLISHABLE_KEY: z.string().optional(),
 
   RESEND_API_KEY: z.string().optional(),
-  RESEND_FROM_EMAIL: z.string().default('alerts@medisync.ai'),
+  RESEND_FROM_EMAIL: z.string().default('alerts@medisync.space'),
 
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
