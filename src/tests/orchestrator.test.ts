@@ -1,0 +1,177 @@
+/**
+ * Orchestrator unit tests.
+ * Uses vi.mock to stub the repository and every agent, verifying that a partial
+ * failure (one agent throws) still produces a complete pipeline run and that
+ * the consensus computation is logged on each DiagnosisCandidate.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+// ---------------------------------------------------------------------------
+// Stub the environment so `import { env }` resolves without a real .env file.
+// ---------------------------------------------------------------------------
+vi.mock('../../config/env', () => ({
+  env: { OPENAI_MODEL: 'gpt-4o-mini-test', NODE_ENV: 'test' },
+}))
+
+// ---------------------------------------------------------------------------
+// Stub the repository so runPipeline doesn't hit Supabase.
+// ---------------------------------------------------------------------------
+const mockGetCaseById = vi.fn()
+const mockUpdateCase = vi.fn()
+const mockListCases = vi.fn()
+const mockGetPatientById = vi.fn()
+const mockCreateAlert = vi.fn()
+const mockSetPipelineJob = vi.fn()
+const mockListCaseListItems = vi.fn()
+
+vi.mock('../../db/repository', () => ({
+  repository: {
+    getCaseById: (...args: unknown[]) => mockGetCaseById(...args),
+    updateCase: (...args: unknown[]) => mockUpdateCase(...args),
+    listCases: (...args: unknown[]) => mockListCases(...args),
+    getPatientById: (...args: unknown[]) => mockGetPatientById(...args),
+    createAlert: (...args: unknown[]) => mockCreateAlert(...args),
+    setPipelineJob: (...args: unknown[]) => mockSetPipelineJob(...args),
+    listCaseListItems: (...args: unknown[]) => mockListCaseListItems(...args),
+  },
+}))
+
+// ---------------------------------------------------------------------------
+// Stub auditService.
+// ---------------------------------------------------------------------------
+vi.mock('../../services/auditService', () => ({ log: vi.fn() }))
+
+// ---------------------------------------------------------------------------
+// Stub individual agents. We intentionally make the imaging agent throw so we
+// can verify that the pipeline still completes with 7 successful outputs.
+// ---------------------------------------------------------------------------
+const makeResult = (agentId: string, confidence: number) => ({
+  agentId,
+  status: 'complete' as const,
+  confidence,
+  summary: `${agentId} done`,
+  rawOutput: {
+    hypotheses: [{ rank: 1, diagnosisName: 'Pneumonia', icdCode: 'J18.9', confidence: 72 }],
+    compatibility_scores: { J18_9: 70 },
+    consistency_score: 65,
+    support_score: 60,
+    prior_adjustment_score: 55,
+    safety_score: 80,
+  },
+  sourcesUsed: [],
+  durationMs: 10,
+})
+
+vi.mock('../../agents/nlpAgent', () => ({ runNlpAgent: vi.fn(async () => makeResult('nlp', 75)) }))
+vi.mock('../../agents/hypothesisAgent', () => ({ runHypothesisAgent: vi.fn(async () => makeResult('hypothesis', 72)) }))
+vi.mock('../../agents/labAgent', () => ({ runLabAgent: vi.fn(async () => makeResult('lab', 68)) }))
+vi.mock('../../agents/temporalAgent', () => ({ runTemporalAgent: vi.fn(async () => makeResult('temporal', 65)) }))
+vi.mock('../../agents/epidemiologicalAgent', () => ({ runEpidemiologicalAgent: vi.fn(async () => makeResult('epidemiological', 55)) }))
+vi.mock('../../agents/drugAgent', () => ({ runDrugAgent: vi.fn(async () => makeResult('drug', 80)) }))
+vi.mock('../../agents/evidenceAgent', () => ({ runEvidenceAgent: vi.fn(async () => makeResult('evidence', 60)) }))
+// imaging agent deliberately throws to simulate partial failure
+vi.mock('../../agents/imagingAgent', () => ({
+  runImagingAgent: vi.fn(async () => { throw new Error('Imaging service unavailable') }),
+}))
+
+// ---------------------------------------------------------------------------
+// The actual subject under test — imported AFTER all mocks are registered.
+// ---------------------------------------------------------------------------
+import { runPipeline } from '../../agents/orchestrator'
+
+// ---------------------------------------------------------------------------
+// Test data helpers
+// ---------------------------------------------------------------------------
+const MOCK_CASE = {
+  id: 'CASE-001',
+  patientId: 'PAT-001',
+  chiefComplaint: 'Fever and cough',
+  clinicalNotes: 'Patient presents with 3-day history of fever.',
+  language: 'en-IN',
+  pipelineStatus: 'idle',
+  status: 'active',
+  triageLevel: 'yellow',
+  vitals: [],
+  labResults: [],
+  uploadedDocuments: [],
+  agentOutputs: [],
+  differential: [],
+  interAgentAgreementScore: 0,
+  conflicts: [],
+  riskScores: { deterioration24h: 0, readmission30d: 0, icuEscalation: 0 },
+  notes: [],
+  collaborators: [],
+  createdAt: '2026-07-08T00:00:00Z',
+  updatedAt: '2026-07-08T00:00:00Z',
+}
+
+describe('runPipeline', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetCaseById.mockResolvedValue(MOCK_CASE)
+    mockUpdateCase.mockResolvedValue(MOCK_CASE)
+    mockListCases.mockResolvedValue([])
+    mockGetPatientById.mockResolvedValue(null)
+    mockCreateAlert.mockResolvedValue({})
+    mockSetPipelineJob.mockResolvedValue(undefined)
+    mockListCaseListItems.mockResolvedValue([])
+  })
+
+  it('completes even when imaging agent fails (partial failure tolerance)', async () => {
+    await runPipeline('CASE-001')
+
+    // Should have set pipelineStatus='complete', not 'error'
+    const finalUpdate = mockUpdateCase.mock.calls.find(
+      (call) => call[1]?.pipelineStatus === 'complete'
+    )
+    expect(finalUpdate).toBeDefined()
+    expect(finalUpdate?.[1].pipelineStatus).toBe('complete')
+  })
+
+  it('produces differential with consensusComputation on each candidate', async () => {
+    await runPipeline('CASE-001')
+
+    const finalUpdate = mockUpdateCase.mock.calls.find(
+      (call) => call[1]?.pipelineStatus === 'complete'
+    )
+    const differential = finalUpdate?.[1].differential as Array<{ consensusComputation?: unknown }>
+    expect(Array.isArray(differential)).toBe(true)
+    expect(differential.length).toBeGreaterThan(0)
+
+    for (const candidate of differential) {
+      expect(candidate.consensusComputation).toBeDefined()
+      const cc = candidate.consensusComputation as {
+        agentScores: Record<string, number>
+        agentWeights: Record<string, number>
+        weightedSum: number
+        conflictPenalty: number
+      }
+      expect(cc.agentScores).toBeDefined()
+      expect(cc.agentWeights).toBeDefined()
+      expect(typeof cc.weightedSum).toBe('number')
+      expect(typeof cc.conflictPenalty).toBe('number')
+    }
+  })
+
+  it('stamps modelVersion on every AgentOutput', async () => {
+    await runPipeline('CASE-001')
+
+    const finalUpdate = mockUpdateCase.mock.calls.find(
+      (call) => call[1]?.pipelineStatus === 'complete'
+    )
+    const agentOutputs = finalUpdate?.[1].agentOutputs as Array<{ modelVersion?: string; status: string }>
+    expect(Array.isArray(agentOutputs)).toBe(true)
+
+    for (const output of agentOutputs.filter((o) => o.status !== 'error')) {
+      expect(output.modelVersion).toBe('gpt-4o-mini-test')
+    }
+  })
+
+  it('records at least one alert after pipeline completion', async () => {
+    await runPipeline('CASE-001')
+    expect(mockCreateAlert).toHaveBeenCalled()
+    // pipeline_complete alert should always fire
+    const alertArgs = mockCreateAlert.mock.calls.map((c: Array<Record<string, unknown>>) => c[0])
+    expect(alertArgs.some((a) => a.type === 'pipeline_complete')).toBe(true)
+  })
+})

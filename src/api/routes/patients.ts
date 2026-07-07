@@ -32,7 +32,11 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const search = req.query.search as string | undefined
-    const patients = await patientService.listPatients(search ? { search } : undefined)
+    const orgId = req.auth?.orgId
+    const patients = await patientService.listPatients({
+      ...(search ? { search } : {}),
+      ...(orgId ? { organizationId: orgId } : {}),
+    })
     res.json(patients)
   })
 )

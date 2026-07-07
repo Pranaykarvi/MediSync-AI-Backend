@@ -24,3 +24,11 @@ export const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 })
+
+export const uploadLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  message: { error: 'Upload rate limit exceeded' },
+  standardHeaders: true,
+  legacyHeaders: false,
+})

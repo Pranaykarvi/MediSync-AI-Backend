@@ -6,6 +6,8 @@ import { validateBody } from '../../middleware/validate'
 import * as caseService from '../../services/caseService'
 import type { CaseFilters } from '../../db/repository'
 import { routeParam } from '../../lib/routeParams'
+import { pipelineLimiter, uploadLimiter } from '../../middleware/rateLimiter'
+import type { OverrideReasonCode } from '../../types/case'
 
 const router = Router()
 
@@ -38,6 +40,10 @@ const diagnosisDecisionSchema = z.object({
   decision: z.enum(['accepted', 'rejected', 'modified']),
   doctorNote: z.string().optional(),
   modifiedDiagnosis: z.string().optional(),
+  overrideReasonCode: z
+    .enum(['missing_history', 'lab_disagreement', 'local_prevalence', 'imaging_conflict', 'clinical_mismatch', 'other'])
+    .optional(),
+  overrideReasonNote: z.string().max(500).optional(),
 })
 
 router.get(
@@ -49,6 +55,7 @@ router.get(
       department: req.query.department as string | undefined,
       pipelineStatus: req.query.pipelineStatus as string | undefined,
       search: req.query.search as string | undefined,
+      organizationId: req.auth?.orgId,
     }
     res.json(await caseService.listCases(filters))
   })
@@ -90,6 +97,7 @@ router.delete(
 
 router.post(
   '/:id/pipeline/trigger',
+  pipelineLimiter,
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
     const result = await caseService.triggerPipeline(routeParam(req.params.id), actorId)
@@ -123,7 +131,7 @@ router.put(
   validateBody(diagnosisDecisionSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    const { decision, doctorNote, modifiedDiagnosis } = req.body
+    const { decision, doctorNote, modifiedDiagnosis, overrideReasonCode, overrideReasonNote } = req.body
     res.json(
       await caseService.updateDiagnosisDecision(
         routeParam(req.params.id),
@@ -131,7 +139,9 @@ router.put(
         decision,
         actorId,
         doctorNote,
-        modifiedDiagnosis
+        modifiedDiagnosis,
+        overrideReasonCode as OverrideReasonCode | undefined,
+        overrideReasonNote
       )
     )
   })
@@ -195,6 +205,7 @@ router.get(
 
 router.post(
   '/:id/documents',
+  uploadLimiter,
   upload.single('file'),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'

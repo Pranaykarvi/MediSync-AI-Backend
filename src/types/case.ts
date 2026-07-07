@@ -14,6 +14,21 @@ export type EvidenceQuality = 'high' | 'medium' | 'low'
 export type DrugWarningSeverity = 'critical' | 'moderate' | 'mild'
 export type DoctorDecision = 'pending' | 'accepted' | 'rejected' | 'modified'
 
+export type OverrideReasonCode =
+  | 'missing_history'
+  | 'lab_disagreement'
+  | 'local_prevalence'
+  | 'imaging_conflict'
+  | 'clinical_mismatch'
+  | 'other'
+
+export interface ConsensusComputation {
+  agentScores: Record<string, number>
+  agentWeights: Record<string, number>
+  weightedSum: number
+  conflictPenalty: number
+}
+
 export interface EvidenceItem {
   id: string
   source: string
@@ -46,7 +61,10 @@ export interface DiagnosisCandidate {
   doctorDecision: DoctorDecision
   doctorNote?: string
   modifiedDiagnosis?: string
+  overrideReasonCode?: OverrideReasonCode
+  overrideReasonNote?: string
   agentAgreementScore: number
+  consensusComputation?: ConsensusComputation
 }
 
 export interface RiskScores {

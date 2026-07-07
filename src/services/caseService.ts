@@ -1,7 +1,7 @@
 import { repository, type CaseFilters } from '../db/repository'
 import { runPipeline } from '../agents/orchestrator'
 import * as auditService from './auditService'
-import type { Case, CaseListItem } from '../types/case'
+import type { Case, CaseListItem, OverrideReasonCode } from '../types/case'
 import type { PipelineStatusResponse, PipelineTriggerResponse } from '../types/api'
 import type { AgentId, AgentOutput } from '../types/agent'
 import { AppError } from '../middleware/errorHandler'
@@ -199,7 +199,9 @@ export async function updateDiagnosisDecision(
   decision: 'accepted' | 'rejected' | 'modified',
   actorId: string,
   doctorNote?: string,
-  modifiedDiagnosis?: string
+  modifiedDiagnosis?: string,
+  overrideReasonCode?: OverrideReasonCode,
+  overrideReasonNote?: string
 ) {
   const caseData = await getCase(caseId)
   const differential = (caseData.differential ?? []).map((dx) =>
@@ -209,6 +211,8 @@ export async function updateDiagnosisDecision(
           doctorDecision: decision,
           doctorNote,
           modifiedDiagnosis,
+          overrideReasonCode,
+          overrideReasonNote,
         }
       : dx
   )
@@ -219,6 +223,7 @@ export async function updateDiagnosisDecision(
     entityType: 'case',
     entityId: caseId,
     description: `${decision} diagnosis ${dxId}`,
+    metadata: { overrideReasonCode, overrideReasonNote },
   })
   return differential
 }

@@ -12,6 +12,7 @@ export interface PatientFilters {
   district?: string
   state?: string
   tier?: string
+  organizationId?: string
 }
 
 export interface CaseFilters {
@@ -20,6 +21,7 @@ export interface CaseFilters {
   department?: string
   pipelineStatus?: string
   search?: string
+  organizationId?: string
 }
 
 export interface AlertFilters {
@@ -28,6 +30,7 @@ export interface AlertFilters {
   type?: string
   caseId?: string
   patientId?: string
+  organizationId?: string
 }
 
 export interface AuditFilters {

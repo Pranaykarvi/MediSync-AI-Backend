@@ -108,4 +108,6 @@ export interface AgentOutput {
   completedAt?: string
   durationMs?: number
   errorMessage?: string
+  modelVersion?: string
+  guidelineVersionRef?: string
 }

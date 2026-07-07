@@ -173,6 +173,7 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   async listPatients(filters?: PatientFilters): Promise<unknown[]> {
     let query = this.db.from('patients').select('*, cases(count)')
+    if (filters?.organizationId) query = query.eq('organization_id', filters.organizationId)
     if (filters?.district) query = query.eq('district', filters.district)
     if (filters?.state) query = query.eq('state', filters.state)
     if (filters?.tier) query = query.eq('tier', filters.tier)
@@ -233,6 +234,7 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   async listCaseListItems(filters?: CaseFilters): Promise<unknown[]> {
     let query = this.db.from('cases').select(CASE_LIST_SELECT)
+    if (filters?.organizationId) query = query.eq('organization_id', filters.organizationId)
     if (filters?.status) query = query.eq('status', filters.status)
     if (filters?.triageLevel) query = query.eq('triage_level', filters.triageLevel)
     if (filters?.department) query = query.eq('department', filters.department)
@@ -292,6 +294,7 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   async listAlerts(filters?: AlertFilters): Promise<unknown[]> {
     let query = this.db.from('alerts').select('*')
+    if (filters?.organizationId) query = query.eq('organization_id', filters.organizationId)
     if (filters?.severity) query = query.eq('severity', filters.severity)
     if (filters?.status) query = query.eq('status', filters.status)
     if (filters?.type) query = query.eq('type', filters.type)

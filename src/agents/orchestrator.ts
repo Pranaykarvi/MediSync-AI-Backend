@@ -1,10 +1,12 @@
 import { repository } from '../db/repository'
 import { logger } from '../lib/logger'
+import { env } from '../config/env'
 import type { AgentOutput, AgentId } from '../types/agent'
 import { AGENT_IDS } from '../types/agent'
 import type {
   Case,
   CaseConflict,
+  ConsensusComputation,
   DiagnosisCandidate,
   LabResult,
   RiskScores,
@@ -97,6 +99,7 @@ function resultToOutput(result: AgentResult): AgentOutput {
     completedAt: now,
     durationMs: result.durationMs,
     errorMessage: result.errorMessage,
+    modelVersion: env.OPENAI_MODEL,
   }
 }
 
@@ -148,6 +151,18 @@ function buildConsensusDifferential(
   const imagingScore = results.get('imaging')?.confidence ?? 0
   const epiScore = Number(results.get('epidemiological')?.rawOutput.prior_adjustment_score ?? 50)
 
+  const agentScores: Record<string, number> = {
+    lab: labScore,
+    drug: drugScore,
+    temporal: temporalScore,
+    evidence: evidenceScore,
+    imaging: imagingScore,
+    epidemiological: epiScore,
+  }
+
+  const agentWeights: Record<string, number> = { ...AGENT_WEIGHTS }
+  const conflictPenalty = conflicts.length > 0 ? 0.1 : 0
+
   return hypotheses.slice(0, 5).map((h, index) => {
     const weighted =
       h.confidence * AGENT_WEIGHTS.hypothesis +
@@ -159,7 +174,14 @@ function buildConsensusDifferential(
       epiScore * AGENT_WEIGHTS.epidemiological
 
     let finalConfidence = Math.min(0.95, weighted / 100)
-    if (conflicts.length > 0) finalConfidence = Math.max(0.1, finalConfidence - 0.1)
+    if (conflicts.length > 0) finalConfidence = Math.max(0.1, finalConfidence - conflictPenalty)
+
+    const consensusComputation: ConsensusComputation = {
+      agentScores: { ...agentScores, hypothesis: h.confidence },
+      agentWeights,
+      weightedSum: weighted,
+      conflictPenalty,
+    }
 
     return {
       id: `DIAG-${Date.now()}-${index + 1}`,
@@ -173,6 +195,7 @@ function buildConsensusDifferential(
       recommendedTests: ['Confirmatory workup as clinically indicated'],
       doctorDecision: 'pending',
       agentAgreementScore: Math.max(0.5, 1 - conflicts.length * 0.15),
+      consensusComputation,
     }
   })
 }

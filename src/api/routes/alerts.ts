@@ -17,9 +17,11 @@ router.get(
   asyncHandler(async (req, res) => {
     const severity = req.query.severity as string | undefined
     const status = req.query.status as string | undefined
+    const orgId = req.auth?.orgId
     const alerts = await alertService.listAlerts({
       severity: severity && severity !== 'all' ? severity : undefined,
       status,
+      ...(orgId ? { organizationId: orgId } : {}),
     })
     res.json(alerts)
   })
