@@ -1,6 +1,12 @@
 import { Router } from 'express'
 import { clerkMiddleware, requireAuth } from '../middleware/auth'
 import { standardLimiter } from '../middleware/rateLimiter'
+import { loadOrganizationMember, enforceMemberAccess } from '../middleware/orgAuth'
+import { requireApiRouteAccess } from '../middleware/routeAccess'
+import { attachTenantContext } from '../middleware/tenantContext'
+import publicRouter from './routes/public'
+import platformRouter from './routes/platform'
+import orgRouter from './routes/org'
 import casesRouter from './routes/cases'
 import patientsRouter from './routes/patients'
 import alertsRouter from './routes/alerts'
@@ -12,12 +18,28 @@ import auditRouter from './routes/audit'
 import researchRouter from './routes/research'
 import communityHealthRouter from './routes/communityHealth'
 import usersRouter from './routes/users'
+import voiceRouter from './routes/voice'
 
 export const apiRouter = Router()
 
 apiRouter.use(clerkMiddleware)
+
+// Public routes — no auth
+apiRouter.use('/public', publicRouter)
+
+// Platform admin routes — separate Clerk auth gate inside router
+apiRouter.use('/platform', platformRouter)
+
 apiRouter.use(standardLimiter)
 apiRouter.use(requireAuth)
+apiRouter.use(loadOrganizationMember)
+
+// Org admin routes — before global member enforcement (hospital_admin inviting members)
+apiRouter.use('/org', orgRouter)
+
+apiRouter.use(enforceMemberAccess)
+apiRouter.use(attachTenantContext)
+apiRouter.use(requireApiRouteAccess())
 
 apiRouter.use('/cases', casesRouter)
 apiRouter.use('/patients', patientsRouter)
@@ -30,3 +52,4 @@ apiRouter.use('/audit', auditRouter)
 apiRouter.use('/research', researchRouter)
 apiRouter.use('/community-health', communityHealthRouter)
 apiRouter.use('/users', usersRouter)
+apiRouter.use('/voice', voiceRouter)

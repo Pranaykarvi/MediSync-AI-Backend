@@ -22,13 +22,13 @@ function isSession(value: unknown): value is TelemedicineSession {
   return typeof value === 'object' && value !== null && 'scheduledAt' in value
 }
 
-export async function listSessions(): Promise<TelemedicineSession[]> {
-  const results = await repository.listTelemedicineSessions()
+export async function listSessions(organizationId?: string): Promise<TelemedicineSession[]> {
+  const results = await repository.listTelemedicineSessions(organizationId)
   return results.filter(isSession)
 }
 
-export async function getSession(id: string): Promise<TelemedicineSession> {
-  const found = await repository.getTelemedicineSessionById(id)
+export async function getSession(id: string, organizationId?: string): Promise<TelemedicineSession> {
+  const found = await repository.getTelemedicineSessionById(id, organizationId)
   if (!isSession(found)) {
     throw new AppError(404, 'Session not found')
   }
@@ -36,7 +36,7 @@ export async function getSession(id: string): Promise<TelemedicineSession> {
 }
 
 export async function createSession(
-  payload: Partial<TelemedicineSession>,
+  payload: Partial<TelemedicineSession> & { organizationId?: string },
   actorId = 'system'
 ): Promise<TelemedicineSession> {
   const session: TelemedicineSession = {
@@ -55,7 +55,10 @@ export async function createSession(
     recordingUrl: payload.recordingUrl,
   }
 
-  await repository.createTelemedicineSession(session as unknown as Record<string, unknown>)
+  await repository.createTelemedicineSession({
+    ...(session as unknown as Record<string, unknown>),
+    organizationId: payload.organizationId,
+  })
   await auditService.log({
     actorId,
     actionType: 'telemedicine_session_created',
@@ -69,9 +72,14 @@ export async function createSession(
 export async function updateSession(
   id: string,
   updates: Partial<TelemedicineSession>,
-  actorId = 'system'
+  actorId = 'system',
+  organizationId?: string
 ): Promise<TelemedicineSession> {
-  const updated = await repository.updateTelemedicineSession(id, updates as Record<string, unknown>)
+  const updated = await repository.updateTelemedicineSession(
+    id,
+    updates as Record<string, unknown>,
+    organizationId
+  )
   if (!isSession(updated)) {
     throw new AppError(404, 'Session not found')
   }
@@ -97,8 +105,10 @@ function isSpecialistUser(value: unknown): value is SpecialistUser {
   return typeof value === 'object' && value !== null && 'name' in value
 }
 
-export async function listSpecialists(): Promise<Array<{ id: string; name: string; specialty: string }>> {
-  const users = (await repository.listUsers()).filter(isSpecialistUser)
+export async function listSpecialists(
+  organizationId?: string
+): Promise<Array<{ id: string; name: string; specialty: string }>> {
+  const users = (await repository.listUsers(organizationId)).filter(isSpecialistUser)
   return users
     .filter((u) => u.isActive !== false && (u.specialty || u.role === 'specialist'))
     .map((u) => ({

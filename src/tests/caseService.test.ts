@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('../../config/env', () => ({
+vi.mock('../config/env', () => ({
   env: { OPENAI_MODEL: 'gpt-4o-mini-test', NODE_ENV: 'test', ORG_ID: 'org-test' },
 }))
 
@@ -14,7 +14,7 @@ const mockSetPipelineJob = vi.fn()
 const mockListCases = vi.fn()
 const mockGetPatientById = vi.fn()
 
-vi.mock('../../db/repository', () => ({
+vi.mock('../db/repository', () => ({
   repository: {
     getCaseById: (...args: unknown[]) => mockGetCaseById(...args),
     updateCase: (...args: unknown[]) => mockUpdateCase(...args),
@@ -24,10 +24,10 @@ vi.mock('../../db/repository', () => ({
   },
 }))
 
-vi.mock('../../services/auditService', () => ({ log: vi.fn() }))
-vi.mock('../../agents/orchestrator', () => ({ runPipeline: vi.fn() }))
+vi.mock('../services/auditService', () => ({ log: vi.fn() }))
+vi.mock('../agents/orchestrator', () => ({ runPipeline: vi.fn() }))
 
-import { triggerPipeline, updateDiagnosisDecision } from '../../services/caseService'
+import { triggerPipeline, updateDiagnosisDecision } from '../services/caseService'
 
 const baseCase = (pipelineStatus = 'idle') => ({
   id: 'CASE-002',
@@ -91,7 +91,11 @@ describe('triggerPipeline — idempotency', () => {
 
     const result = await triggerPipeline('CASE-002', 'DOC-001')
     expect(result.jobId).toMatch(/^job-CASE-002-/)
-    expect(mockUpdateCase).toHaveBeenCalledWith('CASE-002', expect.objectContaining({ pipelineStatus: 'running' }))
+    expect(mockUpdateCase).toHaveBeenCalledWith(
+      'CASE-002',
+      expect.objectContaining({ pipelineStatus: 'running' }),
+      undefined
+    )
   })
 })
 

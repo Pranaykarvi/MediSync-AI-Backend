@@ -9,8 +9,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // ---------------------------------------------------------------------------
 // Stub the environment so `import { env }` resolves without a real .env file.
 // ---------------------------------------------------------------------------
-vi.mock('../../config/env', () => ({
-  env: { OPENAI_MODEL: 'gpt-4o-mini-test', NODE_ENV: 'test' },
+vi.mock('../config/env', () => ({
+  env: { OPENAI_MODEL: 'gpt-4o-mini-test', NODE_ENV: 'test', PIPELINE_TIMEOUT_MS: 60000 },
 }))
 
 // ---------------------------------------------------------------------------
@@ -23,8 +23,11 @@ const mockGetPatientById = vi.fn()
 const mockCreateAlert = vi.fn()
 const mockSetPipelineJob = vi.fn()
 const mockListCaseListItems = vi.fn()
+const mockCreatePipelineRun = vi.fn()
+const mockUpdatePipelineRun = vi.fn()
+const mockGetRunningPipelineRunForCase = vi.fn()
 
-vi.mock('../../db/repository', () => ({
+vi.mock('../db/repository', () => ({
   repository: {
     getCaseById: (...args: unknown[]) => mockGetCaseById(...args),
     updateCase: (...args: unknown[]) => mockUpdateCase(...args),
@@ -33,13 +36,16 @@ vi.mock('../../db/repository', () => ({
     createAlert: (...args: unknown[]) => mockCreateAlert(...args),
     setPipelineJob: (...args: unknown[]) => mockSetPipelineJob(...args),
     listCaseListItems: (...args: unknown[]) => mockListCaseListItems(...args),
+    createPipelineRun: (...args: unknown[]) => mockCreatePipelineRun(...args),
+    updatePipelineRun: (...args: unknown[]) => mockUpdatePipelineRun(...args),
+    getRunningPipelineRunForCase: (...args: unknown[]) => mockGetRunningPipelineRunForCase(...args),
   },
 }))
 
 // ---------------------------------------------------------------------------
 // Stub auditService.
 // ---------------------------------------------------------------------------
-vi.mock('../../services/auditService', () => ({ log: vi.fn() }))
+vi.mock('../services/auditService', () => ({ log: vi.fn() }))
 
 // ---------------------------------------------------------------------------
 // Stub individual agents. We intentionally make the imaging agent throw so we
@@ -62,22 +68,22 @@ const makeResult = (agentId: string, confidence: number) => ({
   durationMs: 10,
 })
 
-vi.mock('../../agents/nlpAgent', () => ({ runNlpAgent: vi.fn(async () => makeResult('nlp', 75)) }))
-vi.mock('../../agents/hypothesisAgent', () => ({ runHypothesisAgent: vi.fn(async () => makeResult('hypothesis', 72)) }))
-vi.mock('../../agents/labAgent', () => ({ runLabAgent: vi.fn(async () => makeResult('lab', 68)) }))
-vi.mock('../../agents/temporalAgent', () => ({ runTemporalAgent: vi.fn(async () => makeResult('temporal', 65)) }))
-vi.mock('../../agents/epidemiologicalAgent', () => ({ runEpidemiologicalAgent: vi.fn(async () => makeResult('epidemiological', 55)) }))
-vi.mock('../../agents/drugAgent', () => ({ runDrugAgent: vi.fn(async () => makeResult('drug', 80)) }))
-vi.mock('../../agents/evidenceAgent', () => ({ runEvidenceAgent: vi.fn(async () => makeResult('evidence', 60)) }))
+vi.mock('../agents/nlpAgent', () => ({ runNlpAgent: vi.fn(async () => makeResult('nlp', 75)) }))
+vi.mock('../agents/hypothesisAgent', () => ({ runHypothesisAgent: vi.fn(async () => makeResult('hypothesis', 72)) }))
+vi.mock('../agents/labAgent', () => ({ runLabAgent: vi.fn(async () => makeResult('lab', 68)) }))
+vi.mock('../agents/temporalAgent', () => ({ runTemporalAgent: vi.fn(async () => makeResult('temporal', 65)) }))
+vi.mock('../agents/epidemiologicalAgent', () => ({ runEpidemiologicalAgent: vi.fn(async () => makeResult('epidemiological', 55)) }))
+vi.mock('../agents/drugAgent', () => ({ runDrugAgent: vi.fn(async () => makeResult('drug', 80)) }))
+vi.mock('../agents/evidenceAgent', () => ({ runEvidenceAgent: vi.fn(async () => makeResult('evidence', 60)) }))
 // imaging agent deliberately throws to simulate partial failure
-vi.mock('../../agents/imagingAgent', () => ({
+vi.mock('../agents/imagingAgent', () => ({
   runImagingAgent: vi.fn(async () => { throw new Error('Imaging service unavailable') }),
 }))
 
 // ---------------------------------------------------------------------------
 // The actual subject under test — imported AFTER all mocks are registered.
 // ---------------------------------------------------------------------------
-import { runPipeline } from '../../agents/orchestrator'
+import { runPipeline } from '../agents/orchestrator'
 
 // ---------------------------------------------------------------------------
 // Test data helpers
@@ -115,6 +121,16 @@ describe('runPipeline', () => {
     mockCreateAlert.mockResolvedValue({})
     mockSetPipelineJob.mockResolvedValue(undefined)
     mockListCaseListItems.mockResolvedValue([])
+    mockGetRunningPipelineRunForCase.mockResolvedValue(null)
+    mockCreatePipelineRun.mockResolvedValue({
+      id: 'RUN-001',
+      caseId: 'CASE-001',
+      orchestratorVersion: 'v2-debate',
+      pipelineMode: 'macs_dx',
+      status: 'running',
+      startedAt: '2026-07-08T00:00:00Z',
+    })
+    mockUpdatePipelineRun.mockResolvedValue({})
   })
 
   it('completes even when imaging agent fails (partial failure tolerance)', async () => {
@@ -173,5 +189,88 @@ describe('runPipeline', () => {
     // pipeline_complete alert should always fire
     const alertArgs = mockCreateAlert.mock.calls.map((c: Array<Record<string, unknown>>) => c[0])
     expect(alertArgs.some((a) => a.type === 'pipeline_complete')).toBe(true)
+  })
+
+  it('persists pipeline run with blackboard trace across execution', async () => {
+    await runPipeline('CASE-001')
+
+    expect(mockCreatePipelineRun).toHaveBeenCalledWith(
+      expect.objectContaining({ orchestratorVersion: 'v2-debate', caseId: 'CASE-001' })
+    )
+    expect(mockUpdatePipelineRun).toHaveBeenCalledWith(
+      'RUN-001',
+      expect.objectContaining({ status: 'complete', blackboardTrace: expect.any(Object) })
+    )
+  })
+
+  it('runs debate and attaches transcript when confidence gap exceeds 30', async () => {
+    const { runHypothesisAgent } = await import('../agents/hypothesisAgent')
+    const { runLabAgent } = await import('../agents/labAgent')
+    vi.mocked(runHypothesisAgent).mockResolvedValueOnce({
+      agentId: 'hypothesis',
+      status: 'complete',
+      confidence: 85,
+      summary: 'hypothesis done',
+      rawOutput: {
+        hypotheses: [{ rank: 1, diagnosisName: 'Dengue', icdCode: 'A90', confidence: 85 }],
+      },
+      sourcesUsed: [],
+      durationMs: 10,
+    })
+    vi.mocked(runLabAgent).mockResolvedValueOnce({
+      agentId: 'lab',
+      status: 'complete',
+      confidence: 40,
+      summary: 'lab done',
+      rawOutput: { compatibility_scores: { dengue: 40 } },
+      sourcesUsed: [],
+      durationMs: 10,
+    })
+
+    await runPipeline('CASE-001')
+
+    const finalUpdate = mockUpdateCase.mock.calls.find(
+      (call) => call[1]?.pipelineStatus === 'complete'
+    )
+    const conflicts = finalUpdate?.[1].agentConflicts as Array<{
+      debateTranscript?: unknown[]
+    }>
+    expect(Array.isArray(conflicts)).toBe(true)
+    expect(conflicts.length).toBeGreaterThan(0)
+    expect(conflicts[0]?.debateTranscript?.length).toBeGreaterThan(0)
+  })
+
+  it('resumes from an in-progress pipeline run after simulated restart', async () => {
+    const priorNlp = {
+      agentId: 'nlp' as const,
+      status: 'complete' as const,
+      confidence: 75,
+      summary: 'nlp done',
+      rawOutput: { symptoms: ['fever'] },
+      sourcesUsed: [],
+      durationMs: 10,
+    }
+    mockGetRunningPipelineRunForCase.mockResolvedValueOnce({
+      id: 'RUN-RESUME',
+      caseId: 'CASE-001',
+      orchestratorVersion: 'v2-debate',
+      pipelineMode: 'macs_dx',
+      status: 'running',
+      startedAt: '2026-07-08T00:00:00Z',
+      blackboardTrace: {
+        agent_context: [{ value: { caseId: 'CASE-001', chiefComplaint: 'Fever' }, writtenBy: 'orchestrator', at: '2026-07-08T00:00:00Z' }],
+        'agent:nlp': [{ value: priorNlp, writtenBy: 'nlp', at: '2026-07-08T00:00:00Z' }],
+      },
+    })
+
+    const { runNlpAgent } = await import('../agents/nlpAgent')
+    await runPipeline('CASE-001')
+
+    expect(mockCreatePipelineRun).not.toHaveBeenCalled()
+    expect(vi.mocked(runNlpAgent)).not.toHaveBeenCalled()
+    expect(mockUpdatePipelineRun).toHaveBeenCalledWith(
+      'RUN-RESUME',
+      expect.objectContaining({ status: 'complete' })
+    )
   })
 })

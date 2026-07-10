@@ -24,52 +24,63 @@ export async function listCases(filters?: CaseFilters): Promise<CaseListItem[]> 
   return items.filter(isCaseListItem)
 }
 
-export async function getCase(id: string): Promise<Case> {
-  const found = await repository.getCaseById(id)
+function normalizeCase(row: Case & { agentConflicts?: Case['conflicts']; interAgentAgreement?: number }): Case {
+  return {
+    ...row,
+    conflicts: row.conflicts?.length ? row.conflicts : (row.agentConflicts ?? []),
+    interAgentAgreementScore: row.interAgentAgreementScore ?? row.interAgentAgreement ?? 0,
+  }
+}
+
+export async function getCase(id: string, organizationId?: string): Promise<Case> {
+  const found = await repository.getCaseById(id, organizationId)
   if (!isCase(found)) {
     throw new AppError(404, 'Case not found')
   }
-  return found
+  return normalizeCase(found as Case & { agentConflicts?: Case['conflicts']; interAgentAgreement?: number })
 }
 
 export async function createCase(
-  payload: Partial<Case>,
+  payload: Partial<Case> & { organizationId?: string },
   actorId = 'system'
 ): Promise<Case> {
+  const { organizationId, ...casePayload } = payload
   const id = `CASE-${String(Date.now()).slice(-6)}`
-  const patientRaw = payload.patientId
-    ? await repository.getPatientById(payload.patientId)
+  const patientRaw = casePayload.patientId
+    ? await repository.getPatientById(casePayload.patientId, organizationId)
     : null
   const patient = isPatient(patientRaw) ? patientRaw : null
-  const templateRaw = (await repository.listCases())[0]
+  const templateRaw = organizationId
+    ? (await repository.listCases({ organizationId }))[0]
+    : undefined
   const template = isCase(templateRaw) ? templateRaw : null
 
   const now = new Date().toISOString()
   const newCase: Case = {
     ...(template ?? ({} as Case)),
-    ...payload,
+    ...casePayload,
     id,
-    patientId: payload.patientId ?? 'PAT-UNKNOWN',
-    patientName: patient?.name ?? payload.patientName ?? 'Unknown',
-    status: payload.status ?? 'active',
-    triageLevel: payload.triageLevel ?? 'yellow',
-    chiefComplaint: payload.chiefComplaint ?? 'New case',
-    clinicalNotes: payload.clinicalNotes ?? '',
-    language: payload.language ?? 'en-IN',
-    department: payload.department ?? 'General Medicine',
-    assignedDoctorId: payload.assignedDoctorId ?? 'DOC-001',
-    assignedDoctorName: payload.assignedDoctorName ?? 'Unassigned',
+    patientId: casePayload.patientId ?? 'PAT-UNKNOWN',
+    patientName: patient?.name ?? casePayload.patientName ?? 'Unknown',
+    status: casePayload.status ?? 'active',
+    triageLevel: casePayload.triageLevel ?? 'yellow',
+    chiefComplaint: casePayload.chiefComplaint ?? 'New case',
+    clinicalNotes: casePayload.clinicalNotes ?? '',
+    language: casePayload.language ?? 'en-IN',
+    department: casePayload.department ?? 'General Medicine',
+    assignedDoctorId: casePayload.assignedDoctorId ?? 'DOC-001',
+    assignedDoctorName: casePayload.assignedDoctorName ?? 'Unassigned',
     pipelineStatus: 'idle',
     differential: [],
     agentOutputs: [],
     interAgentAgreementScore: 0,
     conflicts: [],
     riskScores: { deterioration24h: 0, readmission30d: 0, icuEscalation: 0 },
-    vitals: payload.vitals ?? [],
-    labResults: payload.labResults ?? [],
-    uploadedDocuments: payload.uploadedDocuments ?? [],
-    notes: payload.notes ?? [],
-    collaborators: payload.collaborators ?? [],
+    vitals: casePayload.vitals ?? [],
+    labResults: casePayload.labResults ?? [],
+    uploadedDocuments: casePayload.uploadedDocuments ?? [],
+    notes: casePayload.notes ?? [],
+    collaborators: casePayload.collaborators ?? [],
     createdAt: now,
     updatedAt: now,
   }
@@ -91,7 +102,7 @@ export async function createCase(
   }
 
   await repository.createCase(
-    newCase as unknown as Record<string, unknown>,
+    { ...newCase, organizationId } as unknown as Record<string, unknown>,
     listItem as unknown as Record<string, unknown>
   )
   await auditService.log({
@@ -105,8 +116,13 @@ export async function createCase(
   return newCase
 }
 
-export async function updateCase(id: string, updates: Partial<Case>, actorId = 'system'): Promise<Case> {
-  const updated = await repository.updateCase(id, updates as Record<string, unknown>)
+export async function updateCase(
+  id: string,
+  updates: Partial<Case>,
+  actorId = 'system',
+  organizationId?: string
+): Promise<Case> {
+  const updated = await repository.updateCase(id, updates as Record<string, unknown>, organizationId)
   if (!isCase(updated)) {
     throw new AppError(404, 'Case not found')
   }
@@ -120,8 +136,12 @@ export async function updateCase(id: string, updates: Partial<Case>, actorId = '
   return updated
 }
 
-export async function triggerPipeline(caseId: string, actorId = 'system'): Promise<PipelineTriggerResponse> {
-  const caseData = await getCase(caseId)
+export async function triggerPipeline(
+  caseId: string,
+  actorId = 'system',
+  organizationId?: string
+): Promise<PipelineTriggerResponse> {
+  const caseData = await getCase(caseId, organizationId)
   if (caseData.pipelineStatus === 'running') {
     throw new AppError(409, 'Pipeline already running')
   }
@@ -129,11 +149,15 @@ export async function triggerPipeline(caseId: string, actorId = 'system'): Promi
   const jobId = `job-${caseId}-${Date.now()}`
   const startedAt = new Date().toISOString()
 
-  await repository.updateCase(caseId, {
-    pipelineStatus: 'running',
-    status: 'active',
-    updatedAt: startedAt,
-  })
+  await repository.updateCase(
+    caseId,
+    {
+      pipelineStatus: 'running',
+      status: 'active',
+      updatedAt: startedAt,
+    },
+    organizationId
+  )
   await repository.setPipelineJob(caseId, { status: 'running', startedAt })
 
   await auditService.log({
@@ -144,13 +168,13 @@ export async function triggerPipeline(caseId: string, actorId = 'system'): Promi
     description: jobId,
   })
 
-  void runPipeline(caseId)
+  void runPipeline(caseId, organizationId)
 
   return { jobId }
 }
 
-export async function getPipelineStatus(caseId: string): Promise<PipelineStatusResponse> {
-  const caseData = await getCase(caseId)
+export async function getPipelineStatus(caseId: string, organizationId?: string): Promise<PipelineStatusResponse> {
+  const caseData = await getCase(caseId, organizationId)
   const job = await repository.getPipelineJob(caseId)
   const agents = caseData.agentOutputs ?? []
   const completedAgents = agents.filter((a) => a.status === 'complete').length
@@ -166,13 +190,18 @@ export async function getPipelineStatus(caseId: string): Promise<PipelineStatusR
   }
 }
 
-export async function getAgentStatus(caseId: string): Promise<AgentOutput[]> {
-  const caseData = await getCase(caseId)
+export async function getAgentStatus(caseId: string, organizationId?: string): Promise<AgentOutput[]> {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.agentOutputs ?? []
 }
 
-export async function retriggerAgent(caseId: string, agentId: AgentId, actorId = 'system'): Promise<void> {
-  await getCase(caseId)
+export async function retriggerAgent(
+  caseId: string,
+  agentId: AgentId,
+  actorId = 'system',
+  organizationId?: string
+): Promise<void> {
+  await getCase(caseId, organizationId)
   await auditService.log({
     actorId,
     actionType: 'agent_retrigger',
@@ -181,15 +210,19 @@ export async function retriggerAgent(caseId: string, agentId: AgentId, actorId =
     description: agentId,
     metadata: { agentId },
   })
-  void runPipeline(caseId)
+  void runPipeline(caseId, organizationId)
 }
 
-export async function archiveCase(id: string, actorId = 'system'): Promise<Case> {
-  return updateCase(id, { status: 'closed', closedAt: new Date().toISOString() }, actorId)
+export async function archiveCase(
+  id: string,
+  actorId = 'system',
+  organizationId?: string
+): Promise<Case> {
+  return updateCase(id, { status: 'closed', closedAt: new Date().toISOString() }, actorId, organizationId)
 }
 
-export async function getDifferential(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getDifferential(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.differential ?? []
 }
 
@@ -201,9 +234,10 @@ export async function updateDiagnosisDecision(
   doctorNote?: string,
   modifiedDiagnosis?: string,
   overrideReasonCode?: OverrideReasonCode,
-  overrideReasonNote?: string
+  overrideReasonNote?: string,
+  organizationId?: string
 ) {
-  const caseData = await getCase(caseId)
+  const caseData = await getCase(caseId, organizationId)
   const differential = (caseData.differential ?? []).map((dx) =>
     dx.id === dxId
       ? {
@@ -216,7 +250,7 @@ export async function updateDiagnosisDecision(
         }
       : dx
   )
-  await updateCase(caseId, { differential }, actorId)
+  await updateCase(caseId, { differential }, actorId, organizationId)
   await auditService.log({
     actorId,
     actionType: decision === 'accepted' ? 'diagnosis_accepted' : 'diagnosis_rejected',
@@ -228,13 +262,18 @@ export async function updateDiagnosisDecision(
   return differential
 }
 
-export async function getCaseVitals(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getCaseVitals(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.vitals ?? []
 }
 
-export async function addCaseVitals(caseId: string, vitals: Record<string, unknown>, actorId: string) {
-  const caseData = await getCase(caseId)
+export async function addCaseVitals(
+  caseId: string,
+  vitals: Record<string, unknown>,
+  actorId: string,
+  organizationId?: string
+) {
+  const caseData = await getCase(caseId, organizationId)
   const entry = {
     id: `VIT-${Date.now()}`,
     patientId: caseData.patientId,
@@ -246,29 +285,35 @@ export async function addCaseVitals(caseId: string, vitals: Record<string, unkno
   await updateCase(
     caseId,
     { vitals: [...(caseData.vitals ?? []), entry as never] },
-    actorId
+    actorId,
+    organizationId
   )
   return entry
 }
 
-export async function getCaseLabs(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getCaseLabs(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.labResults ?? []
 }
 
-export async function addCaseLabs(caseId: string, labs: unknown[], actorId: string) {
-  const caseData = await getCase(caseId)
+export async function addCaseLabs(
+  caseId: string,
+  labs: unknown[],
+  actorId: string,
+  organizationId?: string
+) {
+  const caseData = await getCase(caseId, organizationId)
   const entries = labs.map((lab, i) => ({
     id: `LAB-${Date.now()}-${i}`,
     recordedAt: new Date().toISOString(),
     ...(typeof lab === 'object' && lab !== null ? lab : {}),
   }))
-  await updateCase(caseId, { labResults: [...(caseData.labResults ?? []), ...entries as never[]] }, actorId)
+  await updateCase(caseId, { labResults: [...(caseData.labResults ?? []), ...entries as never[]] }, actorId, organizationId)
   return entries
 }
 
-export async function getCaseNotes(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getCaseNotes(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.notes ?? []
 }
 
@@ -276,9 +321,10 @@ export async function addCaseNote(
   caseId: string,
   content: string,
   authorName: string,
-  actorId: string
+  actorId: string,
+  organizationId?: string
 ) {
-  const caseData = await getCase(caseId)
+  const caseData = await getCase(caseId, organizationId)
   const note = {
     id: `NOTE-${Date.now()}`,
     caseId,
@@ -289,12 +335,12 @@ export async function addCaseNote(
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }
-  await updateCase(caseId, { notes: [...(caseData.notes ?? []), note] }, actorId)
+  await updateCase(caseId, { notes: [...(caseData.notes ?? []), note] }, actorId, organizationId)
   return note
 }
 
-export async function getCaseDocuments(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getCaseDocuments(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.uploadedDocuments ?? []
 }
 
@@ -302,9 +348,10 @@ export async function addCaseDocument(
   caseId: string,
   file: { originalname: string; mimetype: string; size: number; buffer: Buffer },
   description: string | undefined,
-  actorId: string
+  actorId: string,
+  organizationId?: string
 ) {
-  const caseData = await getCase(caseId)
+  const caseData = await getCase(caseId, organizationId)
   const ext = file.originalname.split('.').pop()?.toLowerCase() ?? 'bin'
   const doc = {
     id: `DOC-${Date.now()}`,
@@ -322,7 +369,8 @@ export async function addCaseDocument(
   await updateCase(
     caseId,
     { uploadedDocuments: [...(caseData.uploadedDocuments ?? []), doc as never] },
-    actorId
+    actorId,
+    organizationId
   )
   await auditService.log({
     actorId,
@@ -334,23 +382,23 @@ export async function addCaseDocument(
   return doc
 }
 
-export async function getCaseAlerts(caseId: string) {
-  const alerts = await repository.listAlerts({ caseId })
+export async function getCaseAlerts(caseId: string, organizationId?: string) {
+  const alerts = await repository.listAlerts({ caseId, organizationId })
   return alerts
 }
 
-export async function getCaseConflicts(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getCaseConflicts(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.conflicts ?? []
 }
 
-export async function getCaseRiskScores(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getCaseRiskScores(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return caseData.riskScores ?? { deterioration24h: 0, readmission30d: 0, icuEscalation: 0 }
 }
 
-export async function getPrintableCase(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getPrintableCase(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   return {
     caseId: caseData.id,
     patientName: caseData.patientName,
@@ -365,8 +413,8 @@ export async function getPrintableCase(caseId: string) {
   }
 }
 
-export async function getDetailedPipelineStatus(caseId: string) {
-  const caseData = await getCase(caseId)
+export async function getDetailedPipelineStatus(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
   const job = await repository.getPipelineJob(caseId)
   const agents = (caseData.agentOutputs ?? []).map((a) => ({
     agentId: a.agentId,

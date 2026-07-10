@@ -18,13 +18,14 @@ export interface CreatePrescriptionInput {
   drugs: PrescribedDrug[]
   followUpDays?: number
   notes?: string
+  organizationId?: string
 }
 
-export async function listPrescriptions(filters?: {
-  patientId?: string
-  status?: string
-}): Promise<Prescription[]> {
-  let results = (await repository.listPrescriptions()).filter(isPrescription)
+export async function listPrescriptions(
+  filters?: { patientId?: string; status?: string },
+  organizationId?: string
+): Promise<Prescription[]> {
+  let results = (await repository.listPrescriptions(organizationId)).filter(isPrescription)
   if (filters?.patientId) {
     results = results.filter((p) => p.patientId === filters.patientId)
   }
@@ -34,8 +35,8 @@ export async function listPrescriptions(filters?: {
   return results
 }
 
-export async function getPrescription(id: string): Promise<Prescription> {
-  const found = await repository.getPrescriptionById(id)
+export async function getPrescription(id: string, organizationId?: string): Promise<Prescription> {
+  const found = await repository.getPrescriptionById(id, organizationId)
   if (!isPrescription(found)) {
     throw new AppError(404, 'Prescription not found')
   }
@@ -66,7 +67,10 @@ export async function createPrescription(
     notes: input.notes,
   }
 
-  await repository.createPrescription(prescription as unknown as Record<string, unknown>)
+  await repository.createPrescription({
+    ...(prescription as unknown as Record<string, unknown>),
+    organizationId: input.organizationId,
+  })
   await auditService.log({
     actorId,
     actionType: 'prescription_issued',

@@ -9,33 +9,33 @@ import type {
   OverrideAnalysisDataPoint,
 } from '../types/analytics'
 
-export async function getAnalyticsSummary(_orgId?: string): Promise<AnalyticsSummary> {
-  const analytics = await repository.getAnalytics()
+export async function getAnalyticsSummary(organizationId?: string): Promise<AnalyticsSummary> {
+  const analytics = await repository.getAnalytics(organizationId)
   return analytics.summary as AnalyticsSummary
 }
 
-export async function getDiagnosticAccuracy(_orgId?: string): Promise<AccuracyDataPoint[]> {
-  const analytics = await repository.getAnalytics()
+export async function getDiagnosticAccuracy(organizationId?: string): Promise<AccuracyDataPoint[]> {
+  const analytics = await repository.getAnalytics(organizationId)
   return analytics.accuracy as AccuracyDataPoint[]
 }
 
-export async function getConfidenceCalibration(_orgId?: string): Promise<CalibrationDataPoint[]> {
-  const analytics = await repository.getAnalytics()
+export async function getConfidenceCalibration(organizationId?: string): Promise<CalibrationDataPoint[]> {
+  const analytics = await repository.getAnalytics(organizationId)
   return analytics.calibration as CalibrationDataPoint[]
 }
 
-export async function getCaseVolume(_orgId?: string): Promise<CaseVolumeDataPoint[]> {
-  const analytics = await repository.getAnalytics()
+export async function getCaseVolume(organizationId?: string): Promise<CaseVolumeDataPoint[]> {
+  const analytics = await repository.getAnalytics(organizationId)
   return analytics.caseVolume as CaseVolumeDataPoint[]
 }
 
-export async function getTopConditions(_orgId?: string): Promise<ConditionPrevalenceDataPoint[]> {
-  const analytics = await repository.getAnalytics()
+export async function getTopConditions(organizationId?: string): Promise<ConditionPrevalenceDataPoint[]> {
+  const analytics = await repository.getAnalytics(organizationId)
   return analytics.conditions as ConditionPrevalenceDataPoint[]
 }
 
-export async function getAgentDisagreement(_orgId?: string): Promise<AgentDisagreementDataPoint[]> {
-  const analytics = await repository.getAnalytics()
+export async function getAgentDisagreement(organizationId?: string): Promise<AgentDisagreementDataPoint[]> {
+  const analytics = await repository.getAnalytics(organizationId)
   return analytics.agentDisagreement as AgentDisagreementDataPoint[]
 }
 
@@ -48,10 +48,8 @@ function hasDifferential(value: unknown): value is CaseWithDifferential {
   return typeof value === 'object' && value !== null
 }
 
-export async function getOverrideAnalysis(_orgId?: string): Promise<OverrideAnalysisDataPoint[]> {
-  // Computed live from case differentials: a decision counts as an override
-  // when the clinician rejected or modified an AI-ranked diagnosis.
-  const cases = (await repository.listCases()).filter(hasDifferential)
+export async function getOverrideAnalysis(organizationId?: string): Promise<OverrideAnalysisDataPoint[]> {
+  const cases = (await repository.listCases({ organizationId })).filter(hasDifferential)
   const byDepartment = new Map<string, { decisions: number; overrides: number; note?: string }>()
 
   for (const c of cases) {

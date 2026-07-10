@@ -3,7 +3,7 @@ import { z } from 'zod'
 const envSchema = z.object({
   PORT: z.coerce.number().default(8000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  CORS_ORIGIN: z.string().default('http://localhost:3000'),
+  CORS_ORIGIN: z.string().default('http://localhost:3000,http://localhost:3001'),
   ORG_ID: z.string().default('org-default'),
 
   SUPABASE_URL: z.string().optional(),
@@ -28,6 +28,7 @@ const envSchema = z.object({
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_FROM_NUMBER: z.string().optional(),
+  TWILIO_VOICE_NUMBER: z.string().optional(),
 
   IDSP_API_URL: z.string().default('https://idsp.nic.in/api'),
   IDSP_API_KEY: z.string().optional(),
@@ -46,6 +47,11 @@ const envSchema = z.object({
 
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(100),
+
+  APP_LOGIN_URL: z.string().default('http://localhost:3000/sign-in'),
+  TEMP_PASSWORD_EXPIRY_DAYS: z.coerce.number().default(7),
+
+  ULTRAVOX_API_KEY: z.string().optional(),
 
   DEIDENTIFY_SALT: z.string().default('medisync-dev-salt'),
 })

@@ -55,7 +55,7 @@ router.get(
       department: req.query.department as string | undefined,
       pipelineStatus: req.query.pipelineStatus as string | undefined,
       search: req.query.search as string | undefined,
-      organizationId: req.auth?.orgId,
+      organizationId: req.tenantOrgId,
     }
     res.json(await caseService.listCases(filters))
   })
@@ -66,7 +66,10 @@ router.post(
   validateBody(createCaseSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    const created = await caseService.createCase(req.body, actorId)
+    const created = await caseService.createCase(
+      { ...req.body, organizationId: req.tenantOrgId },
+      actorId
+    )
     res.status(201).json(created)
   })
 )
@@ -74,7 +77,7 @@ router.post(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCase(routeParam(req.params.id)))
+    res.json(await caseService.getCase(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -82,7 +85,7 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    res.json(await caseService.updateCase(routeParam(req.params.id), req.body, actorId))
+    res.json(await caseService.updateCase(routeParam(req.params.id), req.body, actorId, req.tenantOrgId))
   })
 )
 
@@ -90,7 +93,7 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    const archived = await caseService.archiveCase(routeParam(req.params.id), actorId)
+    const archived = await caseService.archiveCase(routeParam(req.params.id), actorId, req.tenantOrgId)
     res.json(archived)
   })
 )
@@ -100,7 +103,7 @@ router.post(
   pipelineLimiter,
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    const result = await caseService.triggerPipeline(routeParam(req.params.id), actorId)
+    const result = await caseService.triggerPipeline(routeParam(req.params.id), actorId, req.tenantOrgId)
     res.status(202).json(result)
   })
 )
@@ -108,21 +111,21 @@ router.post(
 router.get(
   '/:id/pipeline/status',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getPipelineStatus(routeParam(req.params.id)))
+    res.json(await caseService.getPipelineStatus(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/pipeline-status',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getDetailedPipelineStatus(routeParam(req.params.id)))
+    res.json(await caseService.getDetailedPipelineStatus(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/differential',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getDifferential(routeParam(req.params.id)))
+    res.json(await caseService.getDifferential(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -141,7 +144,8 @@ router.put(
         doctorNote,
         modifiedDiagnosis,
         overrideReasonCode as OverrideReasonCode | undefined,
-        overrideReasonNote
+        overrideReasonNote,
+        req.tenantOrgId
       )
     )
   })
@@ -150,7 +154,7 @@ router.put(
 router.get(
   '/:id/vitals',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCaseVitals(routeParam(req.params.id)))
+    res.json(await caseService.getCaseVitals(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -158,14 +162,14 @@ router.post(
   '/:id/vitals',
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    res.status(201).json(await caseService.addCaseVitals(routeParam(req.params.id), req.body, actorId))
+    res.status(201).json(await caseService.addCaseVitals(routeParam(req.params.id), req.body, actorId, req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/labs',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCaseLabs(routeParam(req.params.id)))
+    res.json(await caseService.getCaseLabs(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -174,14 +178,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
     const labs = Array.isArray(req.body) ? req.body : [req.body]
-    res.status(201).json(await caseService.addCaseLabs(routeParam(req.params.id), labs, actorId))
+    res.status(201).json(await caseService.addCaseLabs(routeParam(req.params.id), labs, actorId, req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/notes',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCaseNotes(routeParam(req.params.id)))
+    res.json(await caseService.getCaseNotes(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -191,7 +195,7 @@ router.post(
     const actorId = req.auth?.userId ?? 'system'
     const { content, authorName = 'Clinician' } = req.body as { content: string; authorName?: string }
     res.status(201).json(
-      await caseService.addCaseNote(routeParam(req.params.id), content, authorName, actorId)
+      await caseService.addCaseNote(routeParam(req.params.id), content, authorName, actorId, req.tenantOrgId)
     )
   })
 )
@@ -199,7 +203,7 @@ router.post(
 router.get(
   '/:id/documents',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCaseDocuments(routeParam(req.params.id)))
+    res.json(await caseService.getCaseDocuments(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -218,7 +222,8 @@ router.post(
       routeParam(req.params.id),
       req.file,
       description,
-      actorId
+      actorId,
+      req.tenantOrgId
     )
     res.status(201).json(doc)
   })
@@ -227,42 +232,42 @@ router.post(
 router.get(
   '/:id/alerts',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCaseAlerts(routeParam(req.params.id)))
+    res.json(await caseService.getCaseAlerts(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/agent-outputs',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getAgentStatus(routeParam(req.params.id)))
+    res.json(await caseService.getAgentStatus(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/agents/status',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getAgentStatus(routeParam(req.params.id)))
+    res.json(await caseService.getAgentStatus(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/risk-scores',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCaseRiskScores(routeParam(req.params.id)))
+    res.json(await caseService.getCaseRiskScores(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/conflicts',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getCaseConflicts(routeParam(req.params.id)))
+    res.json(await caseService.getCaseConflicts(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/print',
   asyncHandler(async (req, res) => {
-    res.json(await caseService.getPrintableCase(routeParam(req.params.id)))
+    res.json(await caseService.getPrintableCase(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -273,7 +278,8 @@ router.post(
     await caseService.retriggerAgent(
       routeParam(req.params.id),
       routeParam(req.params.agentId) as never,
-      actorId
+      actorId,
+      req.tenantOrgId
     )
     res.status(204).send()
   })

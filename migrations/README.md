@@ -15,6 +15,11 @@ SQL files to set up the MediSync AI database on Supabase. Run them **in order** 
 | 4 | `004_operations_tables.sql` | `telemedicine_sessions`, community health tables, `beds`, `ot_schedule`, `pharmacy_inventory`, `audit_log`, `research_exports` |
 | 5 | `005_indexes.sql` | All indexes |
 | 6 | `006_functions_and_triggers.sql` | `updated_at` triggers + analytics RPC functions |
+| 7 | `007_audit_immutability.sql` | Revoke UPDATE/DELETE on clinical `audit_log` |
+| 8 | `008_onboarding_tables.sql` | `demo_requests`, `organization_members`, `platform_audit_log` |
+| 9 | `009_pipeline_runs_and_debate.sql` | `pipeline_runs`, debate columns on `agent_conflicts` |
+| 10 | `010_voice_sessions.sql` | `voice_sessions` (Feature 4 voice framework) |
+| 11 | `011_vault_and_memory.sql` | `document_embeddings`, `patient_conversation_memory` (Feature 5 vault + memory) |
 
 Every file is **idempotent** — re-running is safe (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, guarded `ALTER`s, `CREATE OR REPLACE FUNCTION`).
 

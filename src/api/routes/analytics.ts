@@ -6,57 +6,57 @@ const router = Router()
 
 router.get(
   '/summary',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getAnalyticsSummary())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getAnalyticsSummary(req.tenantOrgId))
   })
 )
 
 router.get(
   '/accuracy',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getDiagnosticAccuracy())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getDiagnosticAccuracy(req.tenantOrgId))
   })
 )
 
 router.get(
   '/calibration',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getConfidenceCalibration())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getConfidenceCalibration(req.tenantOrgId))
   })
 )
 
 router.get(
   '/case-volume',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getCaseVolume())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getCaseVolume(req.tenantOrgId))
   })
 )
 
 router.get(
   '/volume',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getCaseVolume())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getCaseVolume(req.tenantOrgId))
   })
 )
 
 router.get(
   '/conditions',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getTopConditions())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getTopConditions(req.tenantOrgId))
   })
 )
 
 router.get(
   '/agent-disagreement',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getAgentDisagreement())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getAgentDisagreement(req.tenantOrgId))
   })
 )
 
 router.get(
   '/override-analysis',
-  asyncHandler(async (_req, res) => {
-    res.json(await analyticsService.getOverrideAnalysis())
+  asyncHandler(async (req, res) => {
+    res.json(await analyticsService.getOverrideAnalysis(req.tenantOrgId))
   })
 )
 

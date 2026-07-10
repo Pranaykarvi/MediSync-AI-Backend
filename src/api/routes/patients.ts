@@ -32,10 +32,9 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const search = req.query.search as string | undefined
-    const orgId = req.auth?.orgId
     const patients = await patientService.listPatients({
       ...(search ? { search } : {}),
-      ...(orgId ? { organizationId: orgId } : {}),
+      organizationId: req.tenantOrgId,
     })
     res.json(patients)
   })
@@ -50,6 +49,7 @@ router.post(
     const payload = {
       ...rest,
       location: { district, state, tier: tier ?? 'urban' },
+      organizationId: req.tenantOrgId,
     }
     res.status(201).json(await patientService.createPatient(payload, actorId))
   })
@@ -59,7 +59,7 @@ router.post(
   '/abha-lookup',
   validateBody(abhaLookupSchema),
   asyncHandler(async (req, res) => {
-    const found = await patientService.lookupByAbha(req.body.abhaId)
+    const found = await patientService.lookupByAbha(req.body.abhaId, req.tenantOrgId)
     if (!found) {
       res.status(404).json({ error: 'Patient not found' })
       return
@@ -71,7 +71,7 @@ router.post(
 router.get(
   '/abha/:abhaId',
   asyncHandler(async (req, res) => {
-    const found = await patientService.lookupByAbha(routeParam(req.params.abhaId))
+    const found = await patientService.lookupByAbha(routeParam(req.params.abhaId), req.tenantOrgId)
     if (!found) {
       res.status(404).json({ error: 'Patient not found' })
       return
@@ -83,28 +83,48 @@ router.get(
 router.get(
   '/:id/cases',
   asyncHandler(async (req, res) => {
-    res.json(await patientService.getPatientCases(routeParam(req.params.id)))
+    res.json(await patientService.getPatientCases(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/vitals',
   asyncHandler(async (req, res) => {
-    res.json(await patientService.getPatientVitals(routeParam(req.params.id)))
+    res.json(await patientService.getPatientVitals(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
 router.get(
   '/:id/prescriptions',
   asyncHandler(async (req, res) => {
-    res.json(await patientService.getPatientPrescriptions(routeParam(req.params.id)))
+    res.json(await patientService.getPatientPrescriptions(routeParam(req.params.id), req.tenantOrgId))
+  })
+)
+
+router.get(
+  '/:id/vault',
+  asyncHandler(async (req, res) => {
+    const orgId = req.tenantOrgId!
+    const { getPatientVaultOverview } = await import('../../services/vaultService')
+    res.json(await getPatientVaultOverview(routeParam(req.params.id), orgId, orgId))
+  })
+)
+
+router.post(
+  '/:id/vault/index',
+  asyncHandler(async (req, res) => {
+    const orgId = req.tenantOrgId!
+    const patientId = routeParam(req.params.id)
+    const { indexPatientDocumentsFromCases } = await import('../../services/vaultService')
+    const indexed = await indexPatientDocumentsFromCases(patientId, orgId)
+    res.json({ indexed })
   })
 )
 
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    res.json(await patientService.getPatient(routeParam(req.params.id)))
+    res.json(await patientService.getPatient(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -112,7 +132,9 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    res.json(await patientService.updatePatient(routeParam(req.params.id), req.body, actorId))
+    res.json(
+      await patientService.updatePatient(routeParam(req.params.id), req.body, actorId, req.tenantOrgId)
+    )
   })
 )
 

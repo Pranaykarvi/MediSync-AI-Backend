@@ -22,7 +22,14 @@ app.use(
     origin: corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-dev-user-id'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'x-dev-user-id',
+      'x-dev-role',
+      'x-dev-org-id',
+      'x-dev-platform-admin',
+    ],
   })
 )
 

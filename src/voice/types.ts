@@ -1,0 +1,89 @@
+export type VoicePersonaId = 'patient_intake' | 'doctor_dictation' | 'appointment_taker'
+export type VoiceChannel = 'web_session' | 'in_app' | 'phone'
+export type VoiceSessionStatus = 'in_progress' | 'completed' | 'escalated' | 'abandoned'
+
+export type VoiceToolName =
+  | 'submitSymptomIntake'
+  | 'createDraftCase'
+  | 'appendClinicalNoteDraft'
+  | 'triggerPipeline'
+  | 'queryPatientHistory'
+  | 'checkAvailability'
+  | 'bookAppointment'
+  | 'rescheduleAppointment'
+  | 'sendConfirmation'
+  | 'searchPatientVault'
+
+export interface ToolDefinition {
+  name: VoiceToolName
+  description: string
+}
+
+export interface TranscriptEntry {
+  speaker: 'user' | 'assistant' | 'system'
+  text: string
+  at: string
+}
+
+export interface TranscriptChunk {
+  text: string
+  speaker: 'user' | 'assistant'
+  language?: string
+}
+
+export interface SafetyInterrupt {
+  matchedPattern: string
+  reason: string
+  action: 'escalate_phone' | 'escalate_web_alert'
+}
+
+export interface SessionContext {
+  sessionId: string
+  organizationId?: string
+  patientId?: string
+  caseId?: string
+  actorId?: string
+  language: string
+  channel: VoiceChannel
+}
+
+export interface VoicePersonaConfig {
+  id: VoicePersonaId
+  displayName: string
+  systemPrompt: string
+  allowedTools: ToolDefinition[]
+  channel: VoiceChannel
+  language: { default: string; supported: string[] }
+  voice?: { ttsVoiceId?: string }
+}
+
+export interface AgentTurn {
+  assistantText: string
+  toolCalls: Array<{ tool: VoiceToolName; args: Record<string, unknown> }>
+  escalated: boolean
+  escalationReason?: string
+  sessionStatus: VoiceSessionStatus
+}
+
+export interface VoiceSessionRecord {
+  id: string
+  accessToken?: string
+  persona: VoicePersonaId
+  channel: VoiceChannel
+  organizationId?: string
+  patientId?: string
+  caseId?: string
+  transcript: TranscriptEntry[]
+  draftNotes?: string
+  structuredIntake?: Record<string, unknown>
+  metadata: Record<string, unknown>
+  status: VoiceSessionStatus
+  escalationReason?: string
+  startedAt: string
+  endedAt?: string
+}
+
+export interface AudioChunk {
+  mimeType: string
+  data: Buffer | string
+}

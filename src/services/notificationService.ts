@@ -54,6 +54,14 @@ export async function notifyDoctorCriticalAlert(
   ])
 }
 
+export async function sendPatientIntakeLink(
+  patientPhone: string,
+  intakeUrl: string,
+  _language = 'en-IN'
+): Promise<void> {
+  await sendSMS(patientPhone, `MediSync: complete your symptom intake before your visit: ${intakeUrl}`)
+}
+
 export async function sendPatientFollowUpReminder(
   patientPhone: string,
   _patientName: string,

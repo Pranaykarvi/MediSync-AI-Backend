@@ -13,6 +13,14 @@ router.get(
   })
 )
 
+router.post(
+  '/me/complete-password-reset',
+  asyncHandler(async (req, res) => {
+    const userId = req.auth?.userId ?? 'dev-user'
+    res.json(await userService.completePasswordReset(userId))
+  })
+)
+
 router.put(
   '/me',
   asyncHandler(async (req, res) => {

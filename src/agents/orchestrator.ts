@@ -14,17 +14,21 @@ import type {
 } from '../types/case'
 import type { Patient } from '../types/patient'
 import type { Alert } from '../types/alert'
-import { runDrugAgent } from './drugAgent'
-import { runEpidemiologicalAgent } from './epidemiologicalAgent'
-import { runEvidenceAgent } from './evidenceAgent'
-import { runHypothesisAgent } from './hypothesisAgent'
-import { runImagingAgent } from './imagingAgent'
-import { runLabAgent } from './labAgent'
-import { runNlpAgent } from './nlpAgent'
-import { runTemporalAgent } from './temporalAgent'
 import type { AgentContext, AgentResult, VitalsData } from './types'
 import { AGENT_WEIGHTS } from './types'
 import * as auditService from '../services/auditService'
+import {
+  createBlackboard,
+  getCompletedAgentIds,
+  restoreBlackboard,
+  seedBlackboardContext,
+  serializeBlackboardTrace,
+} from './blackboard'
+import { applyUnresolvedConflictPenalty, detectConflicts } from './conflicts'
+import { runDebatesForConflicts } from './debateCoordinator'
+import { runRegistryPipeline } from './registry'
+
+export const ORCHESTRATOR_VERSION = 'v2-debate'
 
 function isCase(value: unknown): value is Case {
   return typeof value === 'object' && value !== null && 'id' in value && 'patientId' in value
@@ -51,9 +55,15 @@ function latestVitals(vitals: Vitals[]): VitalsData | null {
 }
 
 async function buildContext(caseData: Case): Promise<AgentContext> {
-  const patientRaw = await repository.getPatientById(caseData.patientId)
+  const orgId = String((caseData as Case & { organizationId?: string }).organizationId ?? '')
+  const patientRaw = await repository.getPatientById(
+    caseData.patientId,
+    orgId || undefined
+  )
   const patient = isPatient(patientRaw) ? patientRaw : null
-  const allCases = (await repository.listCases()).filter(isCase)
+  const allCases = (
+    await repository.listCases({ organizationId: orgId })
+  ).filter(isCase)
   const pastCases = allCases.filter(
     (c) => c.patientId === caseData.patientId && c.id !== caseData.id
   )
@@ -103,34 +113,6 @@ function resultToOutput(result: AgentResult): AgentOutput {
   }
 }
 
-function detectConflicts(
-  hypothesis: AgentResult,
-  lab: AgentResult
-): CaseConflict[] {
-  const conflicts: CaseConflict[] = []
-  const hypotheses =
-    (hypothesis.rawOutput.hypotheses as Array<{ diagnosisName: string; confidence: number }>) ?? []
-  const top = hypotheses[0]
-  const labScores = (lab.rawOutput.compatibility_scores as Record<string, number>) ?? {}
-  const labValues = Object.values(labScores)
-  const labAvg = labValues.length > 0 ? labValues.reduce((a, b) => a + b, 0) / labValues.length : 70
-
-  if (top && top.confidence - labAvg > 30) {
-    conflicts.push({
-      id: `CONF-${Date.now()}-1`,
-      agent1Id: 'hypothesis',
-      agent2Id: 'lab',
-      conflictType: 'confidence_mismatch',
-      agent1Claim: `${top.diagnosisName} ranked #1 at ${top.confidence}% confidence`,
-      agent2Claim: `Lab compatibility average ${labAvg.toFixed(0)}% suggests weaker support`,
-      resolution: 'Reduced final confidence by 10% pending confirmatory tests',
-      resolvedByOrchestrator: true,
-    })
-  }
-
-  return conflicts
-}
-
 function buildConsensusDifferential(
   hypothesis: AgentResult,
   results: Map<AgentId, AgentResult>,
@@ -144,37 +126,24 @@ function buildConsensusDifferential(
       confidence: number
     }>) ?? []
 
-  const labScore = results.get('lab')?.confidence ?? 50
-  const drugScore = Number(results.get('drug')?.rawOutput.safety_score ?? 70)
-  const temporalScore = Number(results.get('temporal')?.rawOutput.consistency_score ?? 65)
-  const evidenceScore = Number(results.get('evidence')?.rawOutput.support_score ?? 50)
-  const imagingScore = results.get('imaging')?.confidence ?? 0
-  const epiScore = Number(results.get('epidemiological')?.rawOutput.prior_adjustment_score ?? 50)
-
-  const agentScores: Record<string, number> = {
-    lab: labScore,
-    drug: drugScore,
-    temporal: temporalScore,
-    evidence: evidenceScore,
-    imaging: imagingScore,
-    epidemiological: epiScore,
+  const agentScores: Record<string, number> = {}
+  for (const agentId of Object.keys(AGENT_WEIGHTS)) {
+    if (agentId === 'hypothesis') continue
+    agentScores[agentId] = results.get(agentId as AgentId)?.confidence ?? 50
   }
 
   const agentWeights: Record<string, number> = { ...AGENT_WEIGHTS }
-  const conflictPenalty = conflicts.length > 0 ? 0.1 : 0
+  const conflictPenalty = applyUnresolvedConflictPenalty(conflicts)
 
   return hypotheses.slice(0, 5).map((h, index) => {
-    const weighted =
-      h.confidence * AGENT_WEIGHTS.hypothesis +
-      labScore * AGENT_WEIGHTS.lab +
-      evidenceScore * AGENT_WEIGHTS.evidence +
-      temporalScore * AGENT_WEIGHTS.temporal +
-      drugScore * AGENT_WEIGHTS.drug +
-      imagingScore * AGENT_WEIGHTS.imaging +
-      epiScore * AGENT_WEIGHTS.epidemiological
+    let weighted = h.confidence * AGENT_WEIGHTS.hypothesis
+    for (const [agentId, weight] of Object.entries(AGENT_WEIGHTS)) {
+      if (agentId === 'hypothesis') continue
+      weighted += (agentScores[agentId] ?? 50) * weight
+    }
 
     let finalConfidence = Math.min(0.95, weighted / 100)
-    if (conflicts.length > 0) finalConfidence = Math.max(0.1, finalConfidence - conflictPenalty)
+    if (conflictPenalty > 0) finalConfidence = Math.max(0.1, finalConfidence - conflictPenalty)
 
     const consensusComputation: ConsensusComputation = {
       agentScores: { ...agentScores, hypothesis: h.confidence },
@@ -194,7 +163,10 @@ function buildConsensusDifferential(
       drugWarnings: [],
       recommendedTests: ['Confirmatory workup as clinically indicated'],
       doctorDecision: 'pending',
-      agentAgreementScore: Math.max(0.5, 1 - conflicts.length * 0.15),
+      agentAgreementScore: Math.max(
+        0.5,
+        1 - conflicts.filter((c) => !c.resolvedByOrchestrator).length * 0.15
+      ),
       consensusComputation,
     }
   })
@@ -227,7 +199,8 @@ function computeRiskScores(context: AgentContext, differential: DiagnosisCandida
 function computeAgreement(results: AgentResult[], conflicts: CaseConflict[]): number {
   const completed = results.filter((r) => r.status === 'complete')
   const avg = completed.reduce((sum, r) => sum + r.confidence, 0) / Math.max(completed.length, 1)
-  return Math.max(0.4, Math.min(1, avg / 100 - conflicts.length * 0.05))
+  const unresolved = conflicts.filter((c) => !c.resolvedByOrchestrator).length
+  return Math.max(0.4, Math.min(1, avg / 100 - unresolved * 0.05))
 }
 
 async function generateAlerts(
@@ -300,76 +273,102 @@ async function generateAlerts(
   }
 }
 
-export async function runPipeline(caseId: string): Promise<void> {
+export async function runPipeline(caseId: string, organizationId?: string): Promise<void> {
   const pipelineStarted = new Date().toISOString()
   await repository.setPipelineJob(caseId, { status: 'running', startedAt: pipelineStarted })
 
+  let pipelineRunId: string | null = null
+
   try {
-    const caseRaw = await repository.getCaseById(caseId)
+    const caseRaw = await repository.getCaseById(caseId, organizationId)
     if (!isCase(caseRaw)) {
       throw new Error(`Case ${caseId} not found`)
     }
 
     const context = await buildContext(caseRaw)
+
+    let existingRun = await repository.getRunningPipelineRunForCase(caseId)
+    let board = existingRun
+      ? restoreBlackboard(
+          caseId,
+          existingRun.id,
+          (existingRun.blackboardTrace ?? {}) as Parameters<typeof restoreBlackboard>[2]
+        )
+      : null
+
+    if (!existingRun) {
+      const created = await repository.createPipelineRun({
+        caseId,
+        orchestratorVersion: ORCHESTRATOR_VERSION,
+        pipelineMode: 'macs_dx',
+        status: 'running',
+        startedAt: pipelineStarted,
+        blackboardTrace: {},
+      })
+      existingRun = created
+      board = createBlackboard(caseId, created.id)
+      seedBlackboardContext(board, context)
+    } else if (!board) {
+      board = createBlackboard(caseId, existingRun.id)
+      seedBlackboardContext(board, context)
+    }
+
+    pipelineRunId = existingRun.id
+    const skipAgents = getCompletedAgentIds(board)
+
     await repository.updateCase(caseId, {
       pipelineStatus: 'running',
       agentOutputs: AGENT_IDS.map((agentId) => ({
         agentId,
-        status: 'running',
+        status: skipAgents.has(agentId) ? 'complete' : 'running',
         confidence: 0,
-        summary: 'Processing...',
+        summary: skipAgents.has(agentId) ? 'Resumed from prior run' : 'Processing...',
         rawOutput: {},
         sourcesUsed: [],
         startedAt: pipelineStarted,
       })),
     })
 
-    // Round 1 — NLP first, then parallel agents, then dependent agents
-    const nlp = await runNlpAgent(context)
-    const [hypothesisSettled, labSettled, temporalSettled, epiSettled] = await Promise.allSettled([
-      runHypothesisAgent(context, nlp),
-      runLabAgent(context, null),
-      runTemporalAgent(context),
-      runEpidemiologicalAgent(context),
-    ])
+    const resultsMap = await runRegistryPipeline(board, skipAgents, async () => {
+      if (!pipelineRunId) return
+      await repository.updatePipelineRun(pipelineRunId, {
+        blackboardTrace: serializeBlackboardTrace(board),
+      })
+    })
 
     const hypothesis =
-      hypothesisSettled.status === 'fulfilled'
-        ? hypothesisSettled.value
-        : { agentId: 'hypothesis' as const, status: 'error' as const, confidence: 0, summary: 'Failed', rawOutput: {}, sourcesUsed: [], durationMs: 0, errorMessage: 'Agent failed' }
-    const lab =
-      labSettled.status === 'fulfilled'
-        ? labSettled.value
-        : { agentId: 'lab' as const, status: 'error' as const, confidence: 0, summary: 'Failed', rawOutput: {}, sourcesUsed: [], durationMs: 0 }
-    const temporal =
-      temporalSettled.status === 'fulfilled'
-        ? temporalSettled.value
-        : { agentId: 'temporal' as const, status: 'error' as const, confidence: 0, summary: 'Failed', rawOutput: {}, sourcesUsed: [], durationMs: 0 }
-    const epi =
-      epiSettled.status === 'fulfilled'
-        ? epiSettled.value
-        : { agentId: 'epidemiological' as const, status: 'error' as const, confidence: 0, summary: 'Failed', rawOutput: {}, sourcesUsed: [], durationMs: 0 }
+      resultsMap.get('hypothesis') ??
+      ({
+        agentId: 'hypothesis' as const,
+        status: 'error' as const,
+        confidence: 0,
+        summary: 'Failed',
+        rawOutput: {},
+        sourcesUsed: [],
+        durationMs: 0,
+      } satisfies AgentResult)
+    const lab = resultsMap.get('lab')!
+    const temporal = resultsMap.get('temporal')
+    const agentResults = AGENT_IDS.map(
+      (id) =>
+        resultsMap.get(id) ?? {
+          agentId: id,
+          status: 'error' as const,
+          confidence: 0,
+          summary: 'Failed',
+          rawOutput: {},
+          sourcesUsed: [],
+          durationMs: 0,
+        }
+    )
 
-    const [drugSettled, evidenceSettled, imagingSettled] = await Promise.allSettled([
-      runDrugAgent(context, hypothesis),
-      runEvidenceAgent(context, hypothesis),
-      runImagingAgent(context, hypothesis),
-    ])
+    const rawConflicts = detectConflicts(hypothesis, lab, temporal)
+    const debatedConflicts =
+      rawConflicts.length > 0 ? await runDebatesForConflicts(rawConflicts, board) : []
 
-    const drug = drugSettled.status === 'fulfilled' ? drugSettled.value : { agentId: 'drug' as const, status: 'error' as const, confidence: 0, summary: 'Failed', rawOutput: {}, sourcesUsed: [], durationMs: 0 }
-    const evidence = evidenceSettled.status === 'fulfilled' ? evidenceSettled.value : { agentId: 'evidence' as const, status: 'error' as const, confidence: 0, summary: 'Failed', rawOutput: {}, sourcesUsed: [], durationMs: 0 }
-    const imaging = imagingSettled.status === 'fulfilled' ? imagingSettled.value : { agentId: 'imaging' as const, status: 'error' as const, confidence: 0, summary: 'Failed', rawOutput: {}, sourcesUsed: [], durationMs: 0 }
-
-    const agentResults: AgentResult[] = [nlp, hypothesis, lab, drug, temporal, evidence, imaging, epi]
-    const resultsMap = new Map(agentResults.map((r) => [r.agentId, r]))
-
-    // Round 2 — conflict detection
-    const conflicts = detectConflicts(hypothesis, lab)
-
-    // Round 3 — weighted consensus
-    const differential = buildConsensusDifferential(hypothesis, resultsMap, conflicts)
+    const differential = buildConsensusDifferential(hypothesis, resultsMap, debatedConflicts)
     const riskScores = computeRiskScores(context, differential)
-    const agreement = computeAgreement(agentResults, conflicts)
+    const agreement = computeAgreement(agentResults, debatedConflicts)
     const agentOutputs = agentResults.map(resultToOutput)
 
     const top = differential[0]
@@ -378,23 +377,24 @@ export async function runPipeline(caseId: string): Promise<void> {
       status: 'pending_review',
       agentOutputs,
       differential,
-      conflicts,
-      interAgentAgreementScore: agreement,
-      riskScores,
+      agentConflicts: debatedConflicts,
+      interAgentAgreement: agreement,
     })
 
-    const listItems = await repository.listCaseListItems()
-    const listItem = listItems.find((item) => (item as { id?: string }).id === caseId) as
-      | Record<string, unknown>
-      | undefined
-    if (listItem) {
-      await repository.updateCase(caseId, {
-        topDiagnosis: top?.diagnosisName,
-        topDiagnosisConfidence: top?.confidence,
-      })
-    }
+    await repository.updateCase(caseId, {
+      topDiagnosis: top?.diagnosisName,
+      topDiagnosisConfidence: top?.confidence,
+    })
 
     await generateAlerts(caseRaw, resultsMap, riskScores)
+
+    if (pipelineRunId) {
+      await repository.updatePipelineRun(pipelineRunId, {
+        status: 'complete',
+        completedAt: new Date().toISOString(),
+        blackboardTrace: serializeBlackboardTrace(board),
+      })
+    }
 
     await repository.setPipelineJob(caseId, {
       status: 'complete',
@@ -410,13 +410,24 @@ export async function runPipeline(caseId: string): Promise<void> {
       description: 'Multi-agent pipeline completed successfully',
     })
 
-    logger.info('Pipeline completed', { caseId, durationMs: Date.now() - Date.parse(pipelineStarted) })
+    logger.info('Pipeline completed', {
+      caseId,
+      runId: pipelineRunId,
+      orchestratorVersion: ORCHESTRATOR_VERSION,
+      durationMs: Date.now() - Date.parse(pipelineStarted),
+    })
   } catch (error) {
     logger.error('Pipeline failed', {
       caseId,
       error: error instanceof Error ? error.message : String(error),
     })
     await repository.updateCase(caseId, { pipelineStatus: 'error' })
+    if (pipelineRunId) {
+      await repository.updatePipelineRun(pipelineRunId, {
+        status: 'error',
+        completedAt: new Date().toISOString(),
+      })
+    }
     await repository.setPipelineJob(caseId, {
       status: 'error',
       startedAt: pipelineStarted,

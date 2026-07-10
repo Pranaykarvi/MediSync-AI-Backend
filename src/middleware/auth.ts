@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import { getAuth, clerkMiddleware as clerkMiddlewareFactory } from '@clerk/express'
 import { env } from '../config/env'
+import { ORG_ROLES, type OrgRole } from '../types/org'
 
 declare global {
   namespace Express {
@@ -15,6 +16,14 @@ declare global {
 
 const isClerkConfigured = Boolean(env.CLERK_SECRET_KEY && env.CLERK_PUBLISHABLE_KEY)
 
+function parseDevRole(header: string | string[] | undefined): OrgRole {
+  const raw = Array.isArray(header) ? header[0] : header
+  if (raw && (ORG_ROLES as readonly string[]).includes(raw)) {
+    return raw as OrgRole
+  }
+  return 'front_desk'
+}
+
 export const clerkMiddleware: RequestHandler = isClerkConfigured
   ? clerkMiddlewareFactory()
   : (_req, _res, next) => {
@@ -27,8 +36,12 @@ export const requireAuth = (
   next: NextFunction
 ): void => {
   const devUserId = req.headers['x-dev-user-id']
+  const devOrgId = req.headers['x-dev-org-id']
+
   if (env.NODE_ENV === 'development' && typeof devUserId === 'string' && devUserId) {
-    req.auth = { userId: devUserId, orgId: env.ORG_ID }
+    const orgId =
+      typeof devOrgId === 'string' && devOrgId ? devOrgId : env.ORG_ID
+    req.auth = { userId: devUserId, orgId }
     next()
     return
   }
@@ -53,4 +66,9 @@ export const requireAuth = (
     orgId: auth.orgId ?? env.ORG_ID,
   }
   next()
+}
+
+/** Exposed for loadOrganizationMember to synthesize dev members with x-dev-role. */
+export function getDevRoleFromRequest(req: { headers: Record<string, unknown> }): OrgRole {
+  return parseDevRole(req.headers['x-dev-role'] as string | string[] | undefined)
 }

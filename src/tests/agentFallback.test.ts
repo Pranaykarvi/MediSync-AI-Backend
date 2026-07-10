@@ -1,14 +1,15 @@
 /**
- * Agent fallback / error-path tests.
- * Verifies that each agent wraps errors and returns a structured result
- * rather than propagating an uncaught exception.
- *
- * We mock the OpenAI client at the module level; each test configures the
- * mock to throw so we can exercise the error branch without network I/O.
+ * Agent fallback path tests.
+ * When OpenAI fails, agents use rule-based fallbacks and still return status 'complete'
+ * (see callLLMJson in helpers.ts — failures log a warning and return null).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('../../config/env', () => ({
+const { mockCreate } = vi.hoisted(() => ({
+  mockCreate: vi.fn(),
+}))
+
+vi.mock('../config/env', () => ({
   env: {
     OPENAI_MODEL: 'gpt-4o-mini-test',
     OPENAI_API_KEY: 'sk-test',
@@ -21,8 +22,6 @@ vi.mock('../../config/env', () => ({
   },
 }))
 
-// Stub the OpenAI SDK so no real HTTP calls are made.
-const mockCreate = vi.fn()
 vi.mock('openai', () => {
   return {
     default: vi.fn().mockImplementation(() => ({
@@ -31,32 +30,30 @@ vi.mock('openai', () => {
   }
 })
 
-// Stub Pinecone (used by evidenceAgent).
 vi.mock('@pinecone-database/pinecone', () => ({
   Pinecone: vi.fn().mockImplementation(() => ({
     index: vi.fn().mockReturnValue({ query: vi.fn().mockResolvedValue({ matches: [] }) }),
   })),
 }))
 
-// Stub axios (used by epidemiologicalAgent / IDSP / PubMed).
 vi.mock('axios', () => ({
   default: { get: vi.fn().mockRejectedValue(new Error('network error')) },
 }))
 
-import { runNlpAgent } from '../../agents/nlpAgent'
-import { runHypothesisAgent } from '../../agents/hypothesisAgent'
-import { runLabAgent } from '../../agents/labAgent'
-import { runDrugAgent } from '../../agents/drugAgent'
-import { runTemporalAgent } from '../../agents/temporalAgent'
-import { runEvidenceAgent } from '../../agents/evidenceAgent'
-import { runImagingAgent } from '../../agents/imagingAgent'
-import { runEpidemiologicalAgent } from '../../agents/epidemiologicalAgent'
+import { runNlpAgent } from '../agents/nlpAgent'
+import { runHypothesisAgent } from '../agents/hypothesisAgent'
+import { runLabAgent } from '../agents/labAgent'
+import { runDrugAgent } from '../agents/drugAgent'
+import { runTemporalAgent } from '../agents/temporalAgent'
+import { runEvidenceAgent } from '../agents/evidenceAgent'
+import { runImagingAgent } from '../agents/imagingAgent'
+import { runEpidemiologicalAgent } from '../agents/epidemiologicalAgent'
 
 const CTX = {
   caseId: 'CASE-TEST',
   patientId: 'PAT-TEST',
-  clinicalNotes: 'Test notes',
-  chiefComplaint: 'Test complaint',
+  clinicalNotes: 'Patient has fever and cough for three days',
+  chiefComplaint: 'Fever and cough',
   language: 'en-IN',
   vitals: null,
   labResults: [],
@@ -72,7 +69,7 @@ const NLP_RESULT = {
   status: 'complete' as const,
   confidence: 70,
   summary: 'NLP done',
-  rawOutput: { symptoms: [], entities: [] },
+  rawOutput: { symptoms: [{ name: 'fever', negated: false }] },
   sourcesUsed: [],
   durationMs: 5,
 }
@@ -82,58 +79,59 @@ const HYP_RESULT = {
   status: 'complete' as const,
   confidence: 65,
   summary: 'Hypothesis done',
-  rawOutput: { hypotheses: [] },
+  rawOutput: { hypotheses: [{ condition: 'Viral URI', confidence: 60 }] },
   sourcesUsed: [],
   durationMs: 5,
 }
 
-describe('agent error paths', () => {
+describe('agent fallback paths (OpenAI unavailable)', () => {
   beforeEach(() => {
     mockCreate.mockRejectedValue(new Error('OpenAI rate limit'))
   })
 
-  const expectErrorResult = (result: { status: string; errorMessage?: string }) => {
-    expect(result.status).toBe('error')
-    expect(result.errorMessage).toBeDefined()
+  const expectFallbackComplete = (result: { status: string; errorMessage?: string }) => {
+    expect(result.status).toBe('complete')
+    expect(result.errorMessage).toBeUndefined()
   }
 
-  it('nlpAgent returns error result on OpenAI failure', async () => {
+  it('nlpAgent falls back to rule-based symptom extraction on OpenAI failure', async () => {
     const result = await runNlpAgent(CTX)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
+    expect(result.rawOutput).toBeTruthy()
   })
 
-  it('hypothesisAgent returns error result on OpenAI failure', async () => {
+  it('hypothesisAgent falls back on OpenAI failure', async () => {
     const result = await runHypothesisAgent(CTX, NLP_RESULT)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
   })
 
-  it('labAgent returns error result on OpenAI failure', async () => {
+  it('labAgent falls back on OpenAI failure', async () => {
     const result = await runLabAgent(CTX, null)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
   })
 
-  it('drugAgent returns error result on OpenAI failure', async () => {
+  it('drugAgent falls back on OpenAI failure', async () => {
     const result = await runDrugAgent(CTX, HYP_RESULT)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
   })
 
-  it('temporalAgent returns error result on OpenAI failure', async () => {
+  it('temporalAgent falls back on OpenAI failure', async () => {
     const result = await runTemporalAgent(CTX)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
   })
 
-  it('evidenceAgent returns error result on failure', async () => {
+  it('evidenceAgent falls back on failure', async () => {
     const result = await runEvidenceAgent(CTX, HYP_RESULT)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
   })
 
-  it('imagingAgent returns error result on OpenAI failure', async () => {
+  it('imagingAgent falls back on OpenAI failure', async () => {
     const result = await runImagingAgent(CTX, HYP_RESULT)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
   })
 
-  it('epidemiologicalAgent returns error result on network failure', async () => {
+  it('epidemiologicalAgent falls back on network failure', async () => {
     const result = await runEpidemiologicalAgent(CTX)
-    expectErrorResult(result)
+    expectFallbackComplete(result)
   })
 })

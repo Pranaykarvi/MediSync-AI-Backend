@@ -1,6 +1,8 @@
 import { repository } from '../db/repository'
 import * as auditService from './auditService'
+import * as provisioningService from './provisioningService'
 import { AppError } from '../middleware/errorHandler'
+import type { OrganizationMember } from '../types/org'
 
 export interface UserRecord {
   id: string
@@ -10,17 +12,95 @@ export interface UserRecord {
   role: string
   specialty?: string
   orgId: string
+  organizationId?: string
   isActive: boolean
+  mustResetPassword?: boolean
+  memberStatus?: string
   createdAt: string
 }
 
-function isUser(value: unknown): value is UserRecord {
-  return typeof value === 'object' && value !== null && 'email' in value
+function isOrgMember(value: unknown): value is OrganizationMember {
+  return typeof value === 'object' && value !== null && 'clerkUserId' in value
+}
+
+function memberToUserRecord(member: OrganizationMember): UserRecord {
+  return {
+    id: member.id,
+    clerkId: member.clerkUserId,
+    email: member.email,
+    name: member.name ?? member.email,
+    role: member.role,
+    orgId: member.organizationId,
+    organizationId: member.organizationId,
+    isActive: member.status !== 'disabled',
+    mustResetPassword: member.mustResetPassword,
+    memberStatus: member.status,
+    createdAt: member.createdAt,
+  }
+}
+
+export async function getCurrentUser(userId: string): Promise<UserRecord> {
+  const memberRaw = await repository.getOrganizationMemberByClerkId(userId)
+  if (isOrgMember(memberRaw)) {
+    return memberToUserRecord(memberRaw)
+  }
+
+  // Legacy users table fallback
+  const users = await repository.listUsers()
+  const found = users.find(
+    (u) =>
+      typeof u === 'object' &&
+      u !== null &&
+      ((u as UserRecord).clerkId === userId || (u as UserRecord).id === userId)
+  ) as UserRecord | undefined
+
+  if (found) return found
+
+  if (process.env.NODE_ENV === 'development') {
+    return {
+      id: userId,
+      clerkId: userId,
+      email: 'dev@medisync.space',
+      name: 'Dev User',
+      role: 'hospital_admin',
+      orgId: 'org-default',
+      isActive: true,
+      mustResetPassword: false,
+      createdAt: new Date().toISOString(),
+    }
+  }
+
+  throw new AppError(404, 'User not found')
+}
+
+export async function completePasswordReset(userId: string): Promise<UserRecord> {
+  await provisioningService.completePasswordReset(userId)
+  return getCurrentUser(userId)
+}
+
+export async function updateCurrentUser(
+  userId: string,
+  updates: Partial<UserRecord>,
+  actorId = 'system'
+): Promise<UserRecord> {
+  const current = await getCurrentUser(userId)
+  const memberRaw = await repository.getOrganizationMemberByClerkId(userId)
+  if (isOrgMember(memberRaw) && updates.name) {
+    await repository.updateOrganizationMember(memberRaw.id, { name: updates.name })
+  }
+  await auditService.log({
+    actorId,
+    actionType: 'settings_updated',
+    entityType: 'user',
+    entityId: current.id,
+    description: 'User preferences updated',
+  })
+  return getCurrentUser(userId)
 }
 
 export async function listUsers(): Promise<UserRecord[]> {
   const results = await repository.listUsers()
-  return results.filter(isUser)
+  return results.filter((u): u is UserRecord => typeof u === 'object' && u !== null)
 }
 
 export async function inviteUser(email: string, role: string, actorId = 'system'): Promise<void> {
@@ -39,7 +119,7 @@ export async function updateUserRole(
   actorId = 'system'
 ): Promise<UserRecord> {
   const updated = await repository.updateUser(userId, { role })
-  if (!isUser(updated)) {
+  if (!updated || typeof updated !== 'object') {
     throw new AppError(404, 'User not found')
   }
   await auditService.log({
@@ -49,12 +129,12 @@ export async function updateUserRole(
     entityId: userId,
     description: role,
   })
-  return updated
+  return updated as UserRecord
 }
 
 export async function deactivateUser(userId: string, actorId = 'system'): Promise<void> {
   const updated = await repository.updateUser(userId, { isActive: false })
-  if (!isUser(updated)) {
+  if (!updated) {
     throw new AppError(404, 'User not found')
   }
   await auditService.log({
@@ -64,41 +144,6 @@ export async function deactivateUser(userId: string, actorId = 'system'): Promis
     entityId: userId,
     description: 'User deactivated',
   })
-}
-
-export async function getCurrentUser(userId: string): Promise<UserRecord> {
-  const users = await listUsers()
-  const found = users.find((u) => u.clerkId === userId || u.id === userId)
-  if (!found) {
-    return {
-      id: userId,
-      clerkId: userId,
-      email: 'dev@medisync.space',
-      name: 'Dev User',
-      role: 'doctor',
-      orgId: 'org-default',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-    }
-  }
-  return found
-}
-
-export async function updateCurrentUser(
-  userId: string,
-  updates: Partial<UserRecord>,
-  actorId = 'system'
-): Promise<UserRecord> {
-  const current = await getCurrentUser(userId)
-  const merged = { ...current, ...updates, id: current.id, clerkId: current.clerkId }
-  await auditService.log({
-    actorId,
-    actionType: 'settings_updated',
-    entityType: 'user',
-    entityId: current.id,
-    description: 'User preferences updated',
-  })
-  return merged
 }
 
 export async function getOrgMembers(): Promise<UserRecord[]> {

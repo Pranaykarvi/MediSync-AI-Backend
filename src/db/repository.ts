@@ -62,6 +62,17 @@ export interface PipelineJob {
   error?: string
 }
 
+export interface PipelineRun {
+  id: string
+  caseId: string
+  orchestratorVersion: string
+  pipelineMode: string
+  status: 'running' | 'complete' | 'error'
+  blackboardTrace?: Record<string, unknown>
+  startedAt: string
+  completedAt?: string
+}
+
 export interface AnalyticsData {
   accuracy: unknown[]
   calibration: unknown[]
@@ -82,35 +93,35 @@ export interface IRepository {
 
   // Patients
   listPatients(filters?: PatientFilters): Promise<unknown[]>
-  getPatientById(id: string): Promise<unknown | null>
-  getPatientByAbhaId(abhaId: string): Promise<unknown | null>
+  getPatientById(id: string, organizationId?: string): Promise<unknown | null>
+  getPatientByAbhaId(abhaId: string, organizationId?: string): Promise<unknown | null>
   createPatient(data: Record<string, unknown>): Promise<unknown>
-  updatePatient(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  updatePatient(id: string, data: Record<string, unknown>, organizationId?: string): Promise<unknown | null>
 
   // Cases
   listCaseListItems(filters?: CaseFilters): Promise<unknown[]>
-  listCases(): Promise<unknown[]>
-  getCaseById(id: string): Promise<unknown | null>
+  listCases(filters?: CaseFilters): Promise<unknown[]>
+  getCaseById(id: string, organizationId?: string): Promise<unknown | null>
   createCase(data: Record<string, unknown>, listItem: Record<string, unknown>): Promise<unknown>
-  updateCase(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  updateCase(id: string, data: Record<string, unknown>, organizationId?: string): Promise<unknown | null>
 
   // Alerts
   listAlerts(filters?: AlertFilters): Promise<unknown[]>
-  getAlertById(id: string): Promise<unknown | null>
+  getAlertById(id: string, organizationId?: string): Promise<unknown | null>
   createAlert(data: Record<string, unknown>): Promise<unknown>
-  updateAlert(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  updateAlert(id: string, data: Record<string, unknown>, organizationId?: string): Promise<unknown | null>
 
   // Prescriptions
-  listPrescriptions(): Promise<unknown[]>
-  getPrescriptionById(id: string): Promise<unknown | null>
+  listPrescriptions(organizationId?: string): Promise<unknown[]>
+  getPrescriptionById(id: string, organizationId?: string): Promise<unknown | null>
   createPrescription(data: Record<string, unknown>): Promise<unknown>
-  updatePrescription(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  updatePrescription(id: string, data: Record<string, unknown>, organizationId?: string): Promise<unknown | null>
 
   // Telemedicine
-  listTelemedicineSessions(): Promise<unknown[]>
-  getTelemedicineSessionById(id: string): Promise<unknown | null>
+  listTelemedicineSessions(organizationId?: string): Promise<unknown[]>
+  getTelemedicineSessionById(id: string, organizationId?: string): Promise<unknown | null>
   createTelemedicineSession(data: Record<string, unknown>): Promise<unknown>
-  updateTelemedicineSession(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  updateTelemedicineSession(id: string, data: Record<string, unknown>, organizationId?: string): Promise<unknown | null>
 
   // Operations
   listBeds(): Promise<unknown[]>
@@ -118,11 +129,11 @@ export interface IRepository {
   listPharmacyInventory(): Promise<unknown[]>
 
   // Analytics
-  getAnalytics(): Promise<AnalyticsData>
+  getAnalytics(organizationId?: string): Promise<AnalyticsData>
 
   // Users
-  listUsers(): Promise<unknown[]>
-  getUserById(id: string): Promise<unknown | null>
+  listUsers(organizationId?: string): Promise<unknown[]>
+  getUserById(id: string, organizationId?: string): Promise<unknown | null>
   updateUser(id: string, data: Record<string, unknown>): Promise<unknown | null>
 
   // Audit
@@ -130,11 +141,11 @@ export interface IRepository {
   writeAudit(entry: AuditEntryInput): Promise<Record<string, unknown>>
 
   // Research
-  listResearchExports(): Promise<unknown[]>
+  listResearchExports(organizationId?: string): Promise<unknown[]>
   createResearchExport(data: Record<string, unknown>): Promise<unknown>
 
   // Community health
-  getCommunityHealth(): Promise<CommunityHealthData>
+  getCommunityHealth(organizationId?: string): Promise<CommunityHealthData>
   createCommunityVisit(data: Record<string, unknown>): Promise<unknown>
   createCommunityReferral(data: Record<string, unknown>): Promise<unknown>
   updateCommunityHealthReferral(
@@ -146,6 +157,63 @@ export interface IRepository {
   getPipelineJob(caseId: string): Promise<PipelineJob | null>
   setPipelineJob(caseId: string, job: PipelineJob): Promise<void>
   failStaleRunningPipelines(timeoutMs: number): Promise<number>
+  createPipelineRun(data: Record<string, unknown>): Promise<PipelineRun>
+  updatePipelineRun(id: string, data: Record<string, unknown>): Promise<PipelineRun | null>
+  getRunningPipelineRunForCase(caseId: string): Promise<PipelineRun | null>
+
+  // Voice sessions
+  createVoiceSession(data: Record<string, unknown>): Promise<unknown>
+  updateVoiceSession(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  getVoiceSessionById(id: string, organizationId?: string): Promise<unknown | null>
+  getVoiceSessionByToken(token: string): Promise<unknown | null>
+  listVoiceSessions(filters?: {
+    organizationId?: string
+    persona?: string
+    status?: string
+    limit?: number
+  }): Promise<unknown[]>
+
+  // Vault / memory
+  createDocumentEmbedding(data: Record<string, unknown>): Promise<unknown>
+  listDocumentEmbeddings(filters?: {
+    patientId?: string
+    organizationId?: string
+    uploadedDocumentId?: string
+  }): Promise<unknown[]>
+  createPatientConversationMemory(data: Record<string, unknown>): Promise<unknown>
+  listPatientConversationMemory(filters?: {
+    patientId?: string
+    organizationId?: string
+    sourceSessionId?: string
+    limit?: number
+  }): Promise<unknown[]>
+
+  // Onboarding / provisioning
+  createDemoRequest(data: Record<string, unknown>): Promise<unknown>
+  listDemoRequests(filters?: { status?: string }): Promise<unknown[]>
+  getDemoRequestById(id: string): Promise<unknown | null>
+  updateDemoRequest(id: string, data: Record<string, unknown>): Promise<unknown | null>
+
+  createOrganization(data: Record<string, unknown>): Promise<unknown>
+  listOrganizations(): Promise<unknown[]>
+  getOrganizationById(id: string): Promise<unknown | null>
+  updateOrganization(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  countOrganizationMembers(organizationId: string): Promise<number>
+
+  createOrganizationMember(data: Record<string, unknown>): Promise<unknown>
+  getOrganizationMemberByClerkId(clerkUserId: string): Promise<unknown | null>
+  getOrganizationMemberById(id: string): Promise<unknown | null>
+  listOrganizationMembers(organizationId: string): Promise<unknown[]>
+  updateOrganizationMember(id: string, data: Record<string, unknown>): Promise<unknown | null>
+
+  writePlatformAudit(entry: {
+    actorClerkId: string
+    actionType: string
+    targetOrganizationId?: string
+    description?: string
+    metadata?: Record<string, unknown>
+  }): Promise<Record<string, unknown>>
+  listPlatformAudit(filters?: { limit?: number; offset?: number }): Promise<unknown[]>
 }
 
 function createRepository(): IRepository {

@@ -112,6 +112,13 @@ export interface ClinicalNote {
   updatedAt: string
 }
 
+export interface DebateTranscriptEntry {
+  speaker: string
+  role: 'claim' | 'rebuttal' | 'resolution'
+  text: string
+  at: string
+}
+
 export interface CaseConflict {
   id: string
   agent1Id: string
@@ -121,6 +128,9 @@ export interface CaseConflict {
   agent2Claim: string
   resolution: string
   resolvedByOrchestrator: boolean
+  agent1Rebuttal?: string
+  agent2Rebuttal?: string
+  debateTranscript?: DebateTranscriptEntry[]
 }
 
 export interface UploadedDocument {

@@ -16,22 +16,22 @@ export async function listPatients(filters?: PatientFilters): Promise<Patient[]>
   return results.filter(isPatient)
 }
 
-export async function getPatient(id: string): Promise<Patient> {
-  const found = await repository.getPatientById(id)
+export async function getPatient(id: string, organizationId?: string): Promise<Patient> {
+  const found = await repository.getPatientById(id, organizationId)
   if (!isPatient(found)) {
     throw new AppError(404, 'Patient not found')
   }
   return found
 }
 
-export async function getPatientVitals(patientId: string): Promise<Vitals[]> {
-  const cases = (await repository.listCases()).filter(isCase)
+export async function getPatientVitals(patientId: string, organizationId?: string): Promise<Vitals[]> {
+  const cases = (await repository.listCases({ organizationId })).filter(isCase)
   const match = cases.find((c) => c.patientId === patientId)
   return match?.vitals ?? []
 }
 
-export async function lookupByAbha(abhaId: string): Promise<Patient | null> {
-  const found = await repository.getPatientByAbhaId(abhaId)
+export async function lookupByAbha(abhaId: string, organizationId?: string): Promise<Patient | null> {
+  const found = await repository.getPatientByAbhaId(abhaId, organizationId)
   return isPatient(found) ? found : null
 }
 
@@ -70,22 +70,23 @@ export async function createPatient(
 export async function updatePatient(
   id: string,
   updates: Partial<Patient>,
-  _actorId = 'system'
+  _actorId = 'system',
+  organizationId?: string
 ): Promise<Patient> {
-  const updated = await repository.updatePatient(id, updates as Record<string, unknown>)
+  const updated = await repository.updatePatient(id, updates as Record<string, unknown>, organizationId)
   if (!isPatient(updated)) {
     throw new AppError(404, 'Patient not found')
   }
   return updated
 }
 
-export async function getPatientCases(patientId: string): Promise<Case[]> {
-  const cases = (await repository.listCases()).filter(isCase)
+export async function getPatientCases(patientId: string, organizationId?: string): Promise<Case[]> {
+  const cases = (await repository.listCases({ organizationId })).filter(isCase)
   return cases.filter((c) => c.patientId === patientId)
 }
 
-export async function getPatientPrescriptions(patientId: string): Promise<unknown[]> {
-  const prescriptions = await repository.listPrescriptions()
+export async function getPatientPrescriptions(patientId: string, organizationId?: string): Promise<unknown[]> {
+  const prescriptions = await repository.listPrescriptions(organizationId)
   return prescriptions.filter(
     (p) => typeof p === 'object' && p !== null && 'patientId' in p && p.patientId === patientId
   )

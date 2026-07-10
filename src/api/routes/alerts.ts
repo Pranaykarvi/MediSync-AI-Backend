@@ -17,11 +17,10 @@ router.get(
   asyncHandler(async (req, res) => {
     const severity = req.query.severity as string | undefined
     const status = req.query.status as string | undefined
-    const orgId = req.auth?.orgId
     const alerts = await alertService.listAlerts({
       severity: severity && severity !== 'all' ? severity : undefined,
       status,
-      ...(orgId ? { organizationId: orgId } : {}),
+      organizationId: req.tenantOrgId,
     })
     res.json(alerts)
   })
@@ -29,8 +28,8 @@ router.get(
 
 router.get(
   '/unread-count',
-  asyncHandler(async (_req, res) => {
-    const count = await alertService.getUnreadCriticalCount()
+  asyncHandler(async (req, res) => {
+    const count = await alertService.getUnreadCriticalCount(req.tenantOrgId)
     res.json({ count })
   })
 )
@@ -38,7 +37,7 @@ router.get(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    res.json(await alertService.getAlert(routeParam(req.params.id)))
+    res.json(await alertService.getAlert(routeParam(req.params.id), req.tenantOrgId))
   })
 )
 
@@ -47,7 +46,14 @@ router.put(
   validateBody(statusSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    res.json(await alertService.updateAlertStatus(routeParam(req.params.id), req.body.status as AlertStatus, actorId))
+    res.json(
+      await alertService.updateAlertStatus(
+        routeParam(req.params.id),
+        req.body.status as AlertStatus,
+        actorId,
+        req.tenantOrgId
+      )
+    )
   })
 )
 
@@ -56,7 +62,14 @@ router.patch(
   validateBody(statusSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    res.json(await alertService.updateAlertStatus(routeParam(req.params.id), req.body.status as AlertStatus, actorId))
+    res.json(
+      await alertService.updateAlertStatus(
+        routeParam(req.params.id),
+        req.body.status as AlertStatus,
+        actorId,
+        req.tenantOrgId
+      )
+    )
   })
 )
 
