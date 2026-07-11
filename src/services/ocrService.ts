@@ -7,10 +7,7 @@ export interface OcrResult {
 }
 
 function isPdf(fileName: string, mimeType?: string): boolean {
-  return (
-    mimeType === 'application/pdf' ||
-    fileName.toLowerCase().endsWith('.pdf')
-  )
+  return mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf')
 }
 
 function isImage(fileName: string, mimeType?: string): boolean {
@@ -23,12 +20,45 @@ function isPlainText(fileName: string, mimeType?: string): boolean {
   return /\.(txt|md|csv|json)$/i.test(fileName)
 }
 
-async function extractPdfText(buffer: Buffer): Promise<string> {
-  // pdf-parse's default export can break under some ESM loaders — use CJS entry.
+function loadPdfParse(): (buf: Buffer) => Promise<{ text?: string }> {
+  // Use the library entry (not the package root). The root entry runs a
+  // debug harness when `module.parent` is unset under some loaders (tsx).
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const pdfParse = require('pdf-parse') as (buf: Buffer) => Promise<{ text?: string }>
-  const result = await pdfParse(buffer)
-  return (result.text ?? '').trim()
+  return require('pdf-parse/lib/pdf-parse.js') as (buf: Buffer) => Promise<{ text?: string }>
+}
+
+/** Best-effort extract for simple text-drawing PDFs when pdf-parse fails. */
+function extractPdfTextFallback(buffer: Buffer): string {
+  const raw = buffer.toString('latin1')
+  const parts: string[] = []
+  const re = /\((?:\\.|[^\\)])*\)\s*Tj/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(raw)) !== null) {
+    const inner = match[0].slice(1, match[0].lastIndexOf(')'))
+    const decoded = inner
+      .replace(/\\n/g, '\n')
+      .replace(/\\r/g, '\r')
+      .replace(/\\t/g, '\t')
+      .replace(/\\\(/g, '(')
+      .replace(/\\\)/g, ')')
+      .replace(/\\\\/g, '\\')
+    if (decoded.trim()) parts.push(decoded)
+  }
+  return parts.join('\n').trim()
+}
+
+async function extractPdfText(buffer: Buffer): Promise<string> {
+  try {
+    const pdfParse = loadPdfParse()
+    const result = await pdfParse(buffer)
+    const text = (result.text ?? '').trim()
+    if (text) return text
+  } catch (err) {
+    logger.warn('pdf-parse failed — trying content-stream fallback', {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+  return extractPdfTextFallback(buffer)
 }
 
 async function extractImageText(buffer: Buffer): Promise<string> {
@@ -66,7 +96,6 @@ export async function extractDocumentText(params: {
 
     if (isPdf(fileName, mimeType)) {
       const text = await extractPdfText(buffer)
-      // Scanned PDFs may have little/no text layer — still mark complete if any text.
       return {
         text,
         status: text ? 'complete' : 'failed',
@@ -83,7 +112,6 @@ export async function extractDocumentText(params: {
       }
     }
 
-    // Last resort: try UTF-8 decode for unknown text-like uploads
     const asText = buffer.toString('utf8').trim()
     if (asText && !asText.includes('\u0000')) {
       return { text: asText, status: 'complete', engine: 'utf8-fallback' }
@@ -99,7 +127,7 @@ export async function extractDocumentText(params: {
   }
 }
 
-/** @deprecated Prefer extractDocumentText — kept for callers that only pass an id */
+/** @deprecated Prefer extractDocumentText */
 export async function processDocument(documentId: string): Promise<void> {
   logger.info('OCR processDocument stub — use extractDocumentText with file buffer', {
     documentId,

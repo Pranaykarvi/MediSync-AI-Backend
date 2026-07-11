@@ -24,4 +24,5 @@ export interface Patient {
   lastVisit: string
   registeredAt: string
   organizationId?: string
+  registeredBy?: string
 }

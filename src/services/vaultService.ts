@@ -32,6 +32,11 @@ function isCase(value: unknown): value is Case {
   return typeof value === 'object' && value !== null && 'id' in value
 }
 
+function caseDocuments(caseData: Case): Case['uploadedDocuments'] {
+  const row = caseData as Case & { documents?: Case['uploadedDocuments'] }
+  return row.uploadedDocuments ?? row.documents ?? []
+}
+
 export async function assertPatientInOrganization(
   patientId: string,
   organizationId: string
@@ -87,7 +92,14 @@ export async function indexDocument(params: {
   })
 
   if (index && isPineconeConfigured) {
-    await index.namespace(namespace).upsert(records)
+    try {
+      await index.namespace(namespace).upsert(records)
+    } catch (err) {
+      logger.warn('Pinecone upsert failed — continuing with DB embeddings', {
+        documentId: params.documentId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
   } else {
     logger.info('Pinecone not configured — vault vectors stored in DB only', {
       documentId: params.documentId,
@@ -96,17 +108,26 @@ export async function indexDocument(params: {
   }
 
   for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
-    await repository.createDocumentEmbedding({
-      uploadedDocumentId: params.documentId,
-      organizationId: params.organizationId,
-      patientId: params.patientId,
-      caseId: params.caseId,
-      chunkIndex,
-      chunkText: chunks[chunkIndex]!,
-      pineconeVectorId: `doc-${params.documentId}-${chunkIndex}`,
-      embeddingModel: model,
-      embeddingStatus: 'indexed',
-    })
+    try {
+      await repository.createDocumentEmbedding({
+        uploadedDocumentId: params.documentId,
+        organizationId: params.organizationId,
+        patientId: params.patientId,
+        caseId: params.caseId,
+        chunkIndex,
+        chunkText: chunks[chunkIndex]!,
+        pineconeVectorId: `doc-${params.documentId}-${chunkIndex}`,
+        embeddingModel: model,
+        embeddingStatus: 'indexed',
+      })
+    } catch (err) {
+      logger.warn('document_embeddings insert failed', {
+        documentId: params.documentId,
+        chunkIndex,
+        error: err instanceof Error ? err.message : String(err),
+      })
+      throw err
+    }
   }
 
   return { chunkCount: chunks.length, status: 'indexed' }
@@ -120,7 +141,7 @@ export async function indexPatientDocumentsFromCases(
   let indexed = 0
 
   for (const caseData of cases.filter((c) => c.patientId === patientId)) {
-    for (const doc of caseData.uploadedDocuments ?? []) {
+    for (const doc of caseDocuments(caseData)) {
       const existing = await repository.listDocumentEmbeddings({
         uploadedDocumentId: doc.id,
       })
@@ -338,7 +359,7 @@ export async function getPatientVaultOverview(
 
   const documents: VaultDocumentStatus[] = []
   for (const caseData of patientCases) {
-    for (const doc of caseData.uploadedDocuments ?? []) {
+    for (const doc of caseDocuments(caseData)) {
       const chunkCount = embeddingsByDoc.get(doc.id) ?? 0
       documents.push({
         documentId: doc.id,

@@ -46,7 +46,7 @@ function inferDateOfBirth(dob?: string, age?: number): string {
 
 export async function createPatient(
   payload: Partial<Patient>,
-  _actorId = 'system'
+  actorId = 'system'
 ): Promise<Patient> {
   const id = `PAT-${String(Date.now()).slice(-6)}`
   const now = new Date().toISOString()
@@ -72,6 +72,7 @@ export async function createPatient(
     lastVisit: now,
     registeredAt: now,
     organizationId: payload.organizationId,
+    registeredBy: actorId,
   }
   const created = await repository.createPatient(patient as unknown as Record<string, unknown>)
   return isPatient(created) ? created : patient

@@ -15,11 +15,22 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif']
-    if (allowed.includes(file.mimetype)) {
+    const allowed = [
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+      'image/heic',
+      'image/heif',
+      'text/plain',
+      'text/markdown',
+      'application/octet-stream', // some browsers send this for .md
+    ]
+    const name = (file.originalname || '').toLowerCase()
+    const byExt = /\.(pdf|jpe?g|png|heic|heif|txt|md)$/i.test(name)
+    if (allowed.includes(file.mimetype) || byExt) {
       cb(null, true)
     } else {
-      cb(new Error('Invalid file type. Allowed: PDF, JPG, PNG, HEIC'))
+      cb(new Error('Invalid file type. Allowed: PDF, JPG, PNG, HEIC, TXT, MD'))
     }
   },
 })
