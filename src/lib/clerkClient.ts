@@ -14,6 +14,38 @@ export function assertClerkConfigured(): void {
   }
 }
 
+export function getClerkErrorDetails(err: unknown): {
+  status: number
+  message: string
+  codes: string[]
+} {
+  const fallback = {
+    status: 500,
+    message: err instanceof Error ? err.message : String(err),
+    codes: [] as string[],
+  }
+  if (!err || typeof err !== 'object') return fallback
+
+  const e = err as {
+    status?: number
+    message?: string
+    errors?: Array<{ code?: string; message?: string; longMessage?: string }>
+  }
+  const codes = (e.errors ?? [])
+    .map((item) => item.code)
+    .filter((code): code is string => Boolean(code))
+  const detail = (e.errors ?? [])
+    .map((item) => item.longMessage || item.message)
+    .filter(Boolean)
+    .join('; ')
+
+  return {
+    status: typeof e.status === 'number' ? e.status : fallback.status,
+    message: detail || e.message || fallback.message,
+    codes,
+  }
+}
+
 export async function getClerkUserMetadata(userId: string): Promise<Record<string, unknown>> {
   if (!clerkClient) return {}
   try {

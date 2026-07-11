@@ -15,11 +15,25 @@ export async function runTemporalAgent(context: AgentContext): Promise<AgentResu
       })
     )
 
+    const rawTrajectory = llm?.disease_trajectory
     const trajectory =
-      (llm?.disease_trajectory as string | undefined) ??
-      (history.chronicConditions.length > 0 ? 'progression' : 'new')
+      typeof rawTrajectory === 'string'
+        ? rawTrajectory
+        : rawTrajectory && typeof rawTrajectory === 'object'
+          ? String((rawTrajectory as { label?: string; type?: string }).label ??
+              (rawTrajectory as { type?: string }).type ??
+              'complex')
+          : history.chronicConditions.length > 0
+            ? 'progression'
+            : 'new'
     const consistency =
       Number(llm?.consistency_score ?? (history.pastCaseSummaries.length > 0 ? 78 : 65))
+
+    const rawContext = llm?.historical_context
+    const historicalContext =
+      typeof rawContext === 'string'
+        ? rawContext
+        : `Patient age ${history.age}, ${history.chronicConditions.length} chronic condition(s)`
 
     return completeResult(
       'temporal',
@@ -27,9 +41,7 @@ export async function runTemporalAgent(context: AgentContext): Promise<AgentResu
       `Temporal analysis: ${trajectory} presentation with ${history.pastCaseSummaries.length} prior case(s) reviewed`,
       {
         disease_trajectory: trajectory,
-        historical_context:
-          (llm?.historical_context as string | undefined) ??
-          `Patient age ${history.age}, ${history.chronicConditions.length} chronic condition(s)`,
+        historical_context: historicalContext,
         consistency_score: consistency,
         past_cases_reviewed: history.pastCaseSummaries.length,
       },

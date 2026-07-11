@@ -44,6 +44,8 @@ export function errorHandler(
 
   logger.error('Unhandled error', {
     error: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+    clerk: getClerkErrorDetailsSafe(err),
   })
 
   res.status(500).json({
@@ -55,6 +57,15 @@ export function errorHandler(
           : String(err)
         : 'Something went wrong',
   })
+}
+
+function getClerkErrorDetailsSafe(err: unknown): unknown {
+  if (!err || typeof err !== 'object') return undefined
+  const e = err as { status?: number; errors?: unknown }
+  if (e.errors || e.status === 422) {
+    return { status: e.status, errors: e.errors }
+  }
+  return undefined
 }
 
 export function asyncHandler(

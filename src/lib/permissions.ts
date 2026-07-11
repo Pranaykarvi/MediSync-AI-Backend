@@ -128,21 +128,21 @@ export function canAccessRoute(role: OrgRole | string | undefined, path: string)
 
   const normalized = path.split('?')[0] ?? path
 
-  if (normalized.startsWith('/app/cases/') && normalized !== '/app/cases/new') {
-    return MATRIX['/app/cases'][role as OrgRole] !== 'no'
-  }
-
   if (normalized.startsWith('/app/patients/')) {
-    return MATRIX['/app/patients'][role as OrgRole] !== 'no'
+    const level = MATRIX['/app/patients'][role as OrgRole]
+    return level !== undefined && level !== 'no'
   }
 
-  const route = Object.keys(MATRIX).find(
-    (r) => normalized === r || normalized.startsWith(`${r}/`)
-  ) as AppRoute | undefined
+  // Prefer longest match so `/app/cases/new` does not collapse to `/app/cases`
+  const route = (Object.keys(MATRIX) as AppRoute[])
+    .filter((r) => normalized === r || normalized.startsWith(`${r}/`))
+    .sort((a, b) => b.length - a.length)[0]
 
   if (!route) return false
 
-  return MATRIX[route][role as OrgRole] !== 'no'
+  const level = MATRIX[route][role as OrgRole]
+  if (level === undefined) return false
+  return level !== 'no'
 }
 
 /** Map /api/v1 request paths to frontend AppRoute keys for RBAC. */

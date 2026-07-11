@@ -13,7 +13,7 @@ const router = Router()
 router.use(requireHospitalAdmin)
 
 const inviteSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email().transform((v) => v.trim().toLowerCase()),
   role: z.enum(['doctor', 'nurse', 'front_desk', 'community_health_worker']),
   name: z.string().max(120).optional(),
 })

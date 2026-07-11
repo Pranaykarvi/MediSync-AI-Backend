@@ -39,7 +39,15 @@ export class UltravoxProvider implements VoiceCallProvider {
 
     if (!response.ok) {
       const body = await response.text()
-      throw new Error(`Ultravox createCall failed: ${response.status} ${body}`)
+      logger.error('Ultravox createCall failed — falling back to browser STT', {
+        status: response.status,
+        body,
+        sessionId: ctx.sessionId,
+      })
+      return {
+        callId: `browser-${ctx.sessionId}`,
+        provider: 'browser',
+      }
     }
 
     const data = (await response.json()) as { callId?: string; joinUrl?: string }

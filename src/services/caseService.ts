@@ -1,11 +1,13 @@
 import { repository, type CaseFilters } from '../db/repository'
 import { runPipeline } from '../agents/orchestrator'
 import * as auditService from './auditService'
-import type { Case, CaseListItem, OverrideReasonCode } from '../types/case'
+import type { Case, CaseListItem, OverrideReasonCode, Vitals } from '../types/case'
 import type { PipelineStatusResponse, PipelineTriggerResponse } from '../types/api'
 import type { AgentId, AgentOutput } from '../types/agent'
 import { AppError } from '../middleware/errorHandler'
 import type { Patient } from '../types/patient'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function isCase(value: unknown): value is Case {
   return typeof value === 'object' && value !== null && 'id' in value
@@ -16,7 +18,63 @@ function isCaseListItem(value: unknown): value is CaseListItem {
 }
 
 function isPatient(value: unknown): value is Patient {
-  return typeof value === 'object' && value !== null && 'name' in value
+  return typeof value === 'object' && value !== null && 'name' in value && 'id' in value
+}
+
+function num(value: unknown, fallback = 0): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
+
+function normalizeWizardVitals(
+  input: unknown,
+  patientId: string,
+  recordedAt: string
+): Vitals[] {
+  if (!input) return []
+  const raw = Array.isArray(input) ? input[0] : input
+  if (!raw || typeof raw !== 'object') return []
+  const v = raw as Record<string, unknown>
+  const weightKg = num(v.weight ?? v.weightKg)
+  const heightCm = num(v.height ?? v.heightCm)
+  const bmi =
+    weightKg > 0 && heightCm > 0 ? Number((weightKg / (heightCm / 100) ** 2).toFixed(1)) : 0
+
+  return [
+    {
+      id: `vitals-${Date.now()}`,
+      patientId,
+      recordedAt,
+      bpSystolic: num(v.bpSystolic),
+      bpDiastolic: num(v.bpDiastolic),
+      heartRate: num(v.heartRate),
+      respiratoryRate: num(v.respiratoryRate),
+      temperatureCelsius: num(v.temperature ?? v.temperatureCelsius),
+      spo2: num(v.spo2),
+      weightKg,
+      heightCm,
+      bmi,
+      recordedBy: 'intake',
+    },
+  ]
+}
+
+function normalizeWizardMedications(input: unknown): string[] {
+  if (!Array.isArray(input)) return []
+  return input
+    .map((item) => {
+      if (typeof item === 'string') return item
+      if (item && typeof item === 'object') {
+        const m = item as Record<string, unknown>
+        const name = String(m.drugName ?? m.name ?? '').trim()
+        if (!name) return ''
+        const dosage = String(m.dosage ?? '').trim()
+        const frequency = String(m.frequency ?? '').trim()
+        return [name, dosage, frequency].filter(Boolean).join(' ')
+      }
+      return ''
+    })
+    .filter(Boolean)
 }
 
 export async function listCases(filters?: CaseFilters): Promise<CaseListItem[]> {
@@ -24,11 +82,25 @@ export async function listCases(filters?: CaseFilters): Promise<CaseListItem[]> 
   return items.filter(isCaseListItem)
 }
 
-function normalizeCase(row: Case & { agentConflicts?: Case['conflicts']; interAgentAgreement?: number }): Case {
+function normalizeCase(
+  row: Case & {
+    agentConflicts?: Case['conflicts']
+    interAgentAgreement?: number
+    documents?: Case['uploadedDocuments']
+  }
+): Case {
   return {
     ...row,
     conflicts: row.conflicts?.length ? row.conflicts : (row.agentConflicts ?? []),
     interAgentAgreementScore: row.interAgentAgreementScore ?? row.interAgentAgreement ?? 0,
+    uploadedDocuments: row.uploadedDocuments ?? row.documents ?? [],
+    vitals: row.vitals ?? [],
+    labResults: row.labResults ?? [],
+    notes: row.notes ?? [],
+    differential: row.differential ?? [],
+    agentOutputs: row.agentOutputs ?? [],
+    collaborators: row.collaborators ?? [],
+    riskScores: row.riskScores ?? { deterioration24h: 0, readmission30d: 0, icuEscalation: 0 },
   }
 }
 
@@ -41,34 +113,88 @@ export async function getCase(id: string, organizationId?: string): Promise<Case
 }
 
 export async function createCase(
-  payload: Partial<Case> & { organizationId?: string },
+  payload: Partial<Case> & {
+    organizationId?: string
+    patientName?: string
+    patientAge?: number | string
+    patientGender?: string
+    patientContact?: string
+    patientAbhaId?: string
+    patientDistrict?: string
+    patientState?: string
+    patientLanguage?: string
+    symptoms?: string[]
+    medications?: unknown
+  },
   actorId = 'system'
 ): Promise<Case> {
   const { organizationId, ...casePayload } = payload
-  const id = `CASE-${String(Date.now()).slice(-6)}`
-  const patientRaw = casePayload.patientId
-    ? await repository.getPatientById(casePayload.patientId, organizationId)
-    : null
-  const patient = isPatient(patientRaw) ? patientRaw : null
-  const templateRaw = organizationId
-    ? (await repository.listCases({ organizationId }))[0]
-    : undefined
-  const template = isCase(templateRaw) ? templateRaw : null
+  if (!organizationId) {
+    throw new AppError(403, 'Organization context required to create a case')
+  }
 
+  const abhaId =
+    casePayload.patientAbhaId ||
+    (casePayload.patientId && !UUID_RE.test(casePayload.patientId)
+      ? casePayload.patientId
+      : undefined)
+
+  let patient: Patient | null = null
+
+  if (casePayload.patientId && UUID_RE.test(casePayload.patientId)) {
+    const byId = await repository.getPatientById(casePayload.patientId, organizationId)
+    patient = isPatient(byId) ? byId : null
+  }
+
+  if (!patient && abhaId) {
+    const byAbha = await repository.getPatientByAbhaId(abhaId, organizationId)
+    patient = isPatient(byAbha) ? byAbha : null
+  }
+
+  if (!patient) {
+    const ageNum = Number(casePayload.patientAge)
+    const age = Number.isFinite(ageNum) && ageNum > 0 ? Math.floor(ageNum) : 40
+    const dob = new Date()
+    dob.setFullYear(dob.getFullYear() - age)
+
+    const createdPatient = await repository.createPatient({
+      abhaId: abhaId || undefined,
+      name: casePayload.patientName || 'Unknown Patient',
+      dateOfBirth: dob.toISOString().slice(0, 10),
+      gender: casePayload.patientGender || 'other',
+      contact: casePayload.patientContact || undefined,
+      language: casePayload.patientLanguage || casePayload.language || 'en',
+      location: {
+        district: casePayload.patientDistrict || '',
+        state: casePayload.patientState || '',
+        pincode: '',
+        tier: 'urban',
+      },
+      organizationId,
+      registeredBy: actorId,
+    })
+    if (!isPatient(createdPatient)) {
+      throw new AppError(500, 'Failed to create patient for case')
+    }
+    patient = createdPatient
+  }
+
+  const patientId = String(patient.id)
   const now = new Date().toISOString()
+  const vitals = normalizeWizardVitals(casePayload.vitals, patientId, now)
+  const medications = normalizeWizardMedications(casePayload.medications)
+
   const newCase: Case = {
-    ...(template ?? ({} as Case)),
-    ...casePayload,
-    id,
-    patientId: casePayload.patientId ?? 'PAT-UNKNOWN',
-    patientName: patient?.name ?? casePayload.patientName ?? 'Unknown',
-    status: casePayload.status ?? 'active',
+    id: '', // DB generates UUID; filled after insert
+    patientId,
+    patientName: patient.name ?? casePayload.patientName ?? 'Unknown',
+    status: (casePayload.status as Case['status']) ?? 'active',
     triageLevel: casePayload.triageLevel ?? 'yellow',
     chiefComplaint: casePayload.chiefComplaint ?? 'New case',
     clinicalNotes: casePayload.clinicalNotes ?? '',
     language: casePayload.language ?? 'en-IN',
     department: casePayload.department ?? 'General Medicine',
-    assignedDoctorId: casePayload.assignedDoctorId ?? 'DOC-001',
+    assignedDoctorId: casePayload.assignedDoctorId ?? actorId,
     assignedDoctorName: casePayload.assignedDoctorName ?? 'Unassigned',
     pipelineStatus: 'idle',
     differential: [],
@@ -76,21 +202,21 @@ export async function createCase(
     interAgentAgreementScore: 0,
     conflicts: [],
     riskScores: { deterioration24h: 0, readmission30d: 0, icuEscalation: 0 },
-    vitals: casePayload.vitals ?? [],
-    labResults: casePayload.labResults ?? [],
-    uploadedDocuments: casePayload.uploadedDocuments ?? [],
-    notes: casePayload.notes ?? [],
-    collaborators: casePayload.collaborators ?? [],
+    vitals,
+    labResults: Array.isArray(casePayload.labResults) ? (casePayload.labResults as Case['labResults']) : [],
+    uploadedDocuments: [],
+    notes: [],
+    collaborators: [],
     createdAt: now,
     updatedAt: now,
   }
 
   const listItem: CaseListItem = {
-    id,
-    patientId: newCase.patientId,
+    id: '',
+    patientId,
     patientName: newCase.patientName ?? 'Unknown',
-    patientAge: patient?.age ?? 0,
-    patientGender: patient?.gender ?? 'other',
+    patientAge: patient.age ?? (Number(casePayload.patientAge) || 0),
+    patientGender: patient.gender ?? casePayload.patientGender ?? 'other',
     status: newCase.status,
     triageLevel: newCase.triageLevel,
     chiefComplaint: newCase.chiefComplaint,
@@ -101,19 +227,34 @@ export async function createCase(
     updatedAt: now,
   }
 
-  await repository.createCase(
-    { ...newCase, organizationId } as unknown as Record<string, unknown>,
+  const inserted = await repository.createCase(
+    {
+      ...newCase,
+      organizationId,
+      patientAge: listItem.patientAge,
+      patientGender: listItem.patientGender,
+      symptoms: casePayload.symptoms ?? [],
+      medications,
+      agentConflicts: [],
+    } as unknown as Record<string, unknown>,
     listItem as unknown as Record<string, unknown>
   )
+
+  if (!isCase(inserted)) {
+    throw new AppError(500, 'Failed to create case')
+  }
+
+  const created = normalizeCase(inserted as Case & { agentConflicts?: Case['conflicts']; interAgentAgreement?: number })
+
   await auditService.log({
     actorId,
     actionType: 'case_created',
     entityType: 'case',
-    entityId: id,
+    entityId: created.id,
     description: 'Case created',
   })
 
-  return newCase
+  return created
 }
 
 export async function updateCase(

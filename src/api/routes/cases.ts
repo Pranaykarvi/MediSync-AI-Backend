@@ -25,15 +25,26 @@ const upload = multer({
 })
 
 const createCaseSchema = z.object({
-  patientId: z.string().min(1),
-  chiefComplaint: z.string().min(5).max(500),
+  patientId: z.string().min(1).optional(),
+  patientName: z.string().min(1).optional(),
+  patientAge: z.union([z.number(), z.string()]).optional(),
+  patientGender: z.string().optional(),
+  patientContact: z.string().optional(),
+  patientAbhaId: z.string().optional(),
+  patientDistrict: z.string().optional(),
+  patientState: z.string().optional(),
+  patientLanguage: z.string().optional(),
+  chiefComplaint: z.string().min(5).max(2000),
   clinicalNotes: z.string().optional(),
   language: z.string().default('en-IN'),
   department: z.string().optional(),
   triageLevel: z.enum(['green', 'yellow', 'orange', 'red']).default('yellow'),
-  vitals: z.array(z.record(z.unknown())).optional(),
+  symptoms: z.array(z.string()).optional(),
+  // Wizard sends a single vitals object; older clients may send an array
+  vitals: z.union([z.array(z.record(z.unknown())), z.record(z.unknown())]).optional(),
   labResults: z.array(z.record(z.unknown())).optional(),
-  medications: z.array(z.string()).optional(),
+  medications: z.array(z.union([z.string(), z.record(z.unknown())])).optional(),
+  status: z.string().optional(),
 })
 
 const diagnosisDecisionSchema = z.object({

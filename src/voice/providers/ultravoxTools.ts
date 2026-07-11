@@ -1,14 +1,30 @@
 import type { ToolDefinition } from '../types'
 
+/**
+ * Map MediSync voice tools to Ultravox temporary tools.
+ * Use client tools — tool execution is handled by our voice runtime via
+ * transcript turns, not Ultravox HTTP callbacks (which cannot reach localhost).
+ */
 export function toUltravoxToolSchemas(tools: ToolDefinition[]) {
   return tools.map((tool) => ({
     temporaryTool: {
       modelToolName: tool.name,
       description: tool.description,
-      dynamicParameters: [],
+      dynamicParameters: [
+        {
+          name: 'payload',
+          location: 'PARAMETER_LOCATION_BODY',
+          schema: {
+            type: 'object',
+            description: `Arguments for ${tool.name}`,
+            additionalProperties: true,
+          },
+          required: false,
+        },
+      ],
       staticParameters: [],
       automaticParameters: [],
-      requirements: { http: { baseUrlPattern: process.env.API_BASE_URL ?? 'http://localhost:8000' } },
+      client: {},
     },
   }))
 }
