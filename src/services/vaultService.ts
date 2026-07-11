@@ -121,13 +121,61 @@ export async function indexPatientDocumentsFromCases(
 
   for (const caseData of cases.filter((c) => c.patientId === patientId)) {
     for (const doc of caseData.uploadedDocuments ?? []) {
-      const text = doc.ocrText ?? ''
-      if (!text.trim()) continue
-
       const existing = await repository.listDocumentEmbeddings({
         uploadedDocumentId: doc.id,
       })
       if (existing.length > 0) continue
+
+      let text = doc.ocrText ?? ''
+
+      // Backfill OCR from stored file when metadata has no text yet
+      if (!text.trim()) {
+        try {
+          const storagePath = (doc as { storagePath?: string }).storagePath
+          if (storagePath) {
+            const fs = await import('fs/promises')
+            const path = await import('path')
+            const relative = storagePath.replace(/^local:\/\//, '')
+            const localPath = path.join(process.cwd(), relative)
+            let buffer: Buffer | null = null
+            try {
+              buffer = await fs.readFile(localPath)
+            } catch {
+              const { downloadFromStorage } = await import('./storageService')
+              const remote = await downloadFromStorage(storagePath)
+              if ('buffer' in remote) buffer = remote.buffer
+            }
+            if (buffer) {
+              const { extractDocumentText } = await import('./ocrService')
+              const ocr = await extractDocumentText({
+                buffer,
+                fileName: doc.fileName,
+              })
+              text = ocr.text
+              if (text.trim()) {
+                // Persist OCR text back onto the case document metadata
+                const docs = (caseData.uploadedDocuments ?? []).map((d) =>
+                  d.id === doc.id
+                    ? { ...d, ocrText: text, ocrStatus: 'complete' as const }
+                    : d
+                )
+                await repository.updateCase(
+                  caseData.id,
+                  { documents: docs },
+                  organizationId
+                )
+              }
+            }
+          }
+        } catch (err) {
+          logger.warn('OCR backfill during vault index failed', {
+            documentId: doc.id,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      }
+
+      if (!text.trim()) continue
 
       await indexDocument({
         documentId: doc.id,

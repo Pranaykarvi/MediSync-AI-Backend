@@ -6,6 +6,8 @@ import type { PipelineStatusResponse, PipelineTriggerResponse } from '../types/a
 import type { AgentId, AgentOutput } from '../types/agent'
 import { AppError } from '../middleware/errorHandler'
 import type { Patient } from '../types/patient'
+import path from 'path'
+import fs from 'fs/promises'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -89,11 +91,19 @@ function normalizeCase(
     documents?: Case['uploadedDocuments']
   }
 ): Case {
+  const rawDocs = row.uploadedDocuments ?? row.documents ?? []
+  const uploadedDocuments = rawDocs.map((doc) => {
+    const d = doc as Case['uploadedDocuments'][number] & { storagePath?: string }
+    return {
+      ...d,
+      url: d.url || `/cases/${row.id}/documents/${d.id}/file`,
+    }
+  })
   return {
     ...row,
     conflicts: row.conflicts?.length ? row.conflicts : (row.agentConflicts ?? []),
     interAgentAgreementScore: row.interAgentAgreementScore ?? row.interAgentAgreement ?? 0,
-    uploadedDocuments: row.uploadedDocuments ?? row.documents ?? [],
+    uploadedDocuments,
     vitals: row.vitals ?? [],
     labResults: row.labResults ?? [],
     notes: row.notes ?? [],
@@ -259,11 +269,17 @@ export async function createCase(
 
 export async function updateCase(
   id: string,
-  updates: Partial<Case>,
+  updates: Partial<Case> & { documents?: Case['uploadedDocuments'] },
   actorId = 'system',
   organizationId?: string
 ): Promise<Case> {
-  const updated = await repository.updateCase(id, updates as Record<string, unknown>, organizationId)
+  const payload: Record<string, unknown> = { ...updates }
+  // DB column is `documents`; API field is `uploadedDocuments`
+  if ('uploadedDocuments' in payload) {
+    payload.documents = payload.uploadedDocuments
+    delete payload.uploadedDocuments
+  }
+  const updated = await repository.updateCase(id, payload, organizationId)
   if (!isCase(updated)) {
     throw new AppError(404, 'Case not found')
   }
@@ -274,7 +290,7 @@ export async function updateCase(
     entityId: id,
     description: 'Case updated',
   })
-  return updated
+  return normalizeCase(updated as Case & { documents?: Case['uploadedDocuments'] })
 }
 
 export async function triggerPipeline(
@@ -485,6 +501,20 @@ export async function getCaseDocuments(caseId: string, organizationId?: string) 
   return caseData.uploadedDocuments ?? []
 }
 
+function mimeFromExt(ext: string, fileType: string): string {
+  if (ext === 'pdf' || fileType === 'pdf') return 'application/pdf'
+  if (ext === 'png') return 'image/png'
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg'
+  if (ext === 'webp') return 'image/webp'
+  if (fileType === 'image') return 'image/jpeg'
+  return 'application/octet-stream'
+}
+
+function resolveLocalUploadPath(storagePath: string): string {
+  const relative = storagePath.replace(/^local:\/\//, '')
+  return path.join(process.cwd(), relative)
+}
+
 export async function addCaseDocument(
   caseId: string,
   file: { originalname: string; mimetype: string; size: number; buffer: Buffer },
@@ -494,33 +524,146 @@ export async function addCaseDocument(
 ) {
   const caseData = await getCase(caseId, organizationId)
   const ext = file.originalname.split('.').pop()?.toLowerCase() ?? 'bin'
+  const storagePath = `uploads/${caseId}/${Date.now()}.${ext}`
+  const fileType =
+    ext === 'pdf' ? 'pdf' : ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext) ? 'image' : 'pdf'
+  const docId = `DOC-${Date.now()}`
+  const { logger } = await import('../lib/logger')
+
+  // Persist locally for fast preview / offline fallback
+  const absolutePath = path.join(process.cwd(), storagePath)
+  await fs.mkdir(path.dirname(absolutePath), { recursive: true })
+  await fs.writeFile(absolutePath, file.buffer)
+
+  // Upload to Supabase Storage (auto-creates bucket if missing)
+  const { uploadToStorage } = await import('./storageService')
+  const uploadResult = await uploadToStorage(storagePath, file.buffer, file.mimetype)
+  const storedInBucket = uploadResult.ok
+  if (!storedInBucket) {
+    logger.warn('Supabase storage upload failed — local copy retained', {
+      caseId,
+      error: uploadResult.error,
+    })
+  }
+
+  // Parse / OCR → searchable text for Pinecone vault
+  const { extractDocumentText } = await import('./ocrService')
+  const ocr = await extractDocumentText({
+    buffer: file.buffer,
+    fileName: file.originalname,
+    mimeType: file.mimetype,
+  })
+
   const doc = {
-    id: `DOC-${Date.now()}`,
+    id: docId,
     caseId,
     patientId: caseData.patientId,
     fileName: file.originalname,
-    fileType: ext === 'pdf' ? 'pdf' : 'image',
-    storagePath: `uploads/${caseId}/${Date.now()}.${ext}`,
-    ocrStatus: 'pending',
+    fileType: fileType as 'pdf' | 'image' | 'dicom',
+    url: `/cases/${caseId}/documents/${docId}/file`,
+    storagePath: storedInBucket ? storagePath : `local://${storagePath}`,
+    ocrStatus: ocr.status === 'complete' ? ('complete' as const) : ('failed' as const),
+    ocrText: ocr.text || undefined,
     fileSizeBytes: file.size,
     description,
     uploadedBy: actorId,
     uploadedAt: new Date().toISOString(),
   }
+
+  const existing = caseData.uploadedDocuments ?? []
   await updateCase(
     caseId,
-    { uploadedDocuments: [...(caseData.uploadedDocuments ?? []), doc as never] },
+    { uploadedDocuments: [...existing, doc as never] },
     actorId,
     organizationId
   )
+
+  // Embed into Pinecone (+ document_embeddings) when text + org are available
+  let indexedChunks = 0
+  if (ocr.text.trim() && organizationId) {
+    try {
+      const { indexDocument } = await import('./vaultService')
+      const indexed = await indexDocument({
+        documentId: docId,
+        organizationId,
+        patientId: caseData.patientId,
+        caseId,
+        fileName: file.originalname,
+        fileType: String(fileType),
+        ocrText: ocr.text,
+      })
+      indexedChunks = indexed.chunkCount
+      logger.info('Document indexed into vault', {
+        caseId,
+        documentId: docId,
+        chunkCount: indexedChunks,
+        status: indexed.status,
+      })
+    } catch (err) {
+      logger.warn('Vault / Pinecone indexing failed after upload', {
+        caseId,
+        documentId: docId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  } else if (!ocr.text.trim()) {
+    logger.warn('Document uploaded but OCR produced no text — vault index skipped', {
+      caseId,
+      documentId: docId,
+      fileName: file.originalname,
+      ocrStatus: ocr.status,
+    })
+  }
+
   await auditService.log({
     actorId,
     actionType: 'document_uploaded',
     entityType: 'case',
     entityId: caseId,
-    description: file.originalname,
+    description: `${file.originalname} (ocr=${ocr.status}, chunks=${indexedChunks})`,
   })
-  return doc
+
+  return { ...doc, indexedChunks }
+}
+
+export async function getCaseDocumentFile(
+  caseId: string,
+  docId: string,
+  organizationId?: string
+): Promise<{ buffer: Buffer; contentType: string; fileName: string }> {
+  const caseData = await getCase(caseId, organizationId)
+  const docs = (caseData.uploadedDocuments ?? []) as Array<
+    Case['uploadedDocuments'][number] & { storagePath?: string; id: string }
+  >
+  const doc = docs.find((d) => d.id === docId)
+  if (!doc) {
+    throw new AppError(404, 'Document not found')
+  }
+
+  const storagePath = (doc as { storagePath?: string }).storagePath
+  const ext = doc.fileName.split('.').pop()?.toLowerCase() ?? ''
+  const contentType = mimeFromExt(ext, doc.fileType)
+
+  if (storagePath) {
+    const localPath = resolveLocalUploadPath(storagePath)
+    try {
+      const buffer = await fs.readFile(localPath)
+      return { buffer, contentType, fileName: doc.fileName }
+    } catch {
+      /* fall through to Supabase */
+    }
+
+    const { downloadFromStorage } = await import('./storageService')
+    const remote = await downloadFromStorage(storagePath)
+    if ('buffer' in remote) {
+      return { buffer: remote.buffer, contentType, fileName: doc.fileName }
+    }
+  }
+
+  throw new AppError(
+    404,
+    'Document file is not available for preview. The file may not have been stored in Supabase — please re-upload.'
+  )
 }
 
 export async function getCaseAlerts(caseId: string, organizationId?: string) {
@@ -554,6 +697,48 @@ export async function getPrintableCase(caseId: string, organizationId?: string) 
   }
 }
 
+export async function getCaseFhirBundle(caseId: string, organizationId?: string) {
+  const caseData = await getCase(caseId, organizationId)
+  const { caseToFHIRBundle } = await import('../lib/fhir')
+  return caseToFHIRBundle({
+    id: caseData.id,
+    chiefComplaint: caseData.chiefComplaint,
+    status: caseData.status,
+    createdAt: caseData.createdAt,
+    patient: {
+      id: caseData.patientId,
+      name: caseData.patientName ?? 'Unknown',
+      gender: undefined,
+      abhaId: undefined,
+    },
+    diagnoses: (caseData.differential ?? []).map((d) => ({
+      id: d.id,
+      patientId: caseData.patientId,
+      diagnosisName: d.diagnosisName,
+      icdCode: d.icdCode || 'unknown',
+      recordedAt: caseData.updatedAt,
+    })),
+    vitals: (caseData.vitals ?? []).flatMap((v) => [
+      {
+        id: `${v.id}-hr`,
+        patientId: caseData.patientId,
+        testName: 'Heart rate',
+        value: v.heartRate,
+        unit: 'bpm',
+        recordedAt: v.recordedAt,
+      },
+      {
+        id: `${v.id}-spo2`,
+        patientId: caseData.patientId,
+        testName: 'SpO2',
+        value: v.spo2,
+        unit: '%',
+        recordedAt: v.recordedAt,
+      },
+    ]),
+  })
+}
+
 export async function getDetailedPipelineStatus(caseId: string, organizationId?: string) {
   const caseData = await getCase(caseId, organizationId)
   const job = await repository.getPipelineJob(caseId)
@@ -575,4 +760,40 @@ export async function getDetailedPipelineStatus(caseId: string, organizationId?:
     totalAgents: 8,
     interAgentAgreement: caseData.interAgentAgreementScore ?? null,
   }
+}
+
+export async function assignDoctor(
+  caseId: string,
+  assignedDoctorId: string,
+  actorId: string,
+  organizationId?: string
+): Promise<{ assignedDoctorId: string; assignedDoctorName: string }> {
+  const memberRaw = await repository.getOrganizationMemberByClerkId(assignedDoctorId)
+  const member = memberRaw as Record<string, unknown> | null
+  if (
+    !member ||
+    String(member.role) !== 'doctor' ||
+    String(member.organizationId ?? member.organization_id) !== organizationId
+  ) {
+    throw new AppError(400, 'Assigned user must be an active doctor in this organization')
+  }
+
+  const doctorName = String(member.name ?? member.email ?? assignedDoctorId)
+
+  await updateCase(
+    caseId,
+    { assignedDoctorId, assignedDoctorName: doctorName },
+    actorId,
+    organizationId
+  )
+
+  await auditService.log({
+    actorId,
+    actionType: 'case_updated',
+    entityType: 'case',
+    entityId: caseId,
+    description: `Doctor assigned: ${doctorName} (${assignedDoctorId})`,
+  })
+
+  return { assignedDoctorId, assignedDoctorName: doctorName }
 }

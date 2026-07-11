@@ -139,6 +139,7 @@ export interface UploadedDocument {
   fileType: 'pdf' | 'image' | 'dicom'
   url: string
   ocrText?: string
+  ocrStatus?: 'pending' | 'complete' | 'failed' | 'skipped'
   uploadedAt: string
   uploadedBy: string
 }

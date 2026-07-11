@@ -35,6 +35,15 @@ export async function lookupByAbha(abhaId: string, organizationId?: string): Pro
   return isPatient(found) ? found : null
 }
 
+function inferDateOfBirth(dob?: string, age?: number): string {
+  if (dob) return dob
+  if (age && age > 0) {
+    const year = new Date().getFullYear() - age
+    return `${year}-07-01`
+  }
+  return '1900-01-01'
+}
+
 export async function createPatient(
   payload: Partial<Patient>,
   _actorId = 'system'
@@ -48,7 +57,7 @@ export async function createPatient(
     gender: payload.gender ?? 'other',
     abhaId: payload.abhaId,
     contact: payload.contact ?? '',
-    dateOfBirth: payload.dateOfBirth ?? '',
+    dateOfBirth: inferDateOfBirth(payload.dateOfBirth, payload.age),
     language: payload.language ?? 'en-IN',
     bloodGroup: payload.bloodGroup ?? '',
     location: payload.location ?? {
@@ -62,6 +71,7 @@ export async function createPatient(
     totalCases: 0,
     lastVisit: now,
     registeredAt: now,
+    organizationId: payload.organizationId,
   }
   const created = await repository.createPatient(patient as unknown as Record<string, unknown>)
   return isPatient(created) ? created : patient

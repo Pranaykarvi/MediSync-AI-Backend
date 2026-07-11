@@ -31,7 +31,7 @@ export async function fetchABHAPatientRecord(abhaId: string): Promise<ABHAPatien
         abhaId,
         name: patient.name,
         gender: patient.gender,
-        dateOfBirth: patient.dateOfBirth,
+        dateOfBirth: patient.dateOfBirth ?? '',
         contact: patient.contact,
       }
     }

@@ -334,12 +334,6 @@ export async function approveDemoRequest(params: {
     throw new AppError(400, `Demo request is already ${demoRaw.status}`)
   }
 
-  await repository.updateDemoRequest(params.demoRequestId, {
-    status: 'in_progress',
-    reviewedBy: params.actorClerkId,
-    reviewedAt: new Date().toISOString(),
-  })
-
   const org = await repository.createOrganization({
     name: demoRaw.hospitalName,
     type: 'district_hospital',

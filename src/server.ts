@@ -58,6 +58,9 @@ app.use(errorHandler)
 
 if (require.main === module) {
   startScheduler()
+  void import('./services/storageService')
+    .then(({ ensureStorageBucket }) => ensureStorageBucket())
+    .catch(() => undefined)
   app.listen(env.PORT, () => {
     logger.info(`MediSync AI Backend running on port ${env.PORT}`)
     logger.info(`Environment: ${env.NODE_ENV}`)

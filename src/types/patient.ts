@@ -13,7 +13,7 @@ export interface Patient {
   name: string
   age: number
   gender: 'male' | 'female' | 'other'
-  dateOfBirth: string
+  dateOfBirth?: string
   contact: string
   language: string
   location: PatientLocation
@@ -23,4 +23,5 @@ export interface Patient {
   totalCases: number
   lastVisit: string
   registeredAt: string
+  organizationId?: string
 }

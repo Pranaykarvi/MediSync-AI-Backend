@@ -241,6 +241,21 @@ router.post(
 )
 
 router.get(
+  '/:id/documents/:docId/file',
+  asyncHandler(async (req, res) => {
+    const { buffer, contentType, fileName } = await caseService.getCaseDocumentFile(
+      routeParam(req.params.id),
+      routeParam(req.params.docId),
+      req.tenantOrgId
+    )
+    res.setHeader('Content-Type', contentType)
+    res.setHeader('Content-Disposition', `inline; filename="${fileName.replace(/"/g, '')}"`)
+    res.setHeader('Cache-Control', 'private, max-age=60')
+    res.send(buffer)
+  })
+)
+
+router.get(
   '/:id/alerts',
   asyncHandler(async (req, res) => {
     res.json(await caseService.getCaseAlerts(routeParam(req.params.id), req.tenantOrgId))
@@ -282,6 +297,19 @@ router.get(
   })
 )
 
+router.get(
+  '/:id/fhir',
+  asyncHandler(async (req, res) => {
+    const bundle = await caseService.getCaseFhirBundle(routeParam(req.params.id), req.tenantOrgId)
+    res.setHeader('Content-Type', 'application/fhir+json')
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="case-${routeParam(req.params.id)}-fhir.json"`
+    )
+    res.json(bundle)
+  })
+)
+
 router.post(
   '/:id/agents/:agentId/retrigger',
   asyncHandler(async (req, res) => {
@@ -293,6 +321,25 @@ router.post(
       req.tenantOrgId
     )
     res.status(204).send()
+  })
+)
+
+const assignDoctorSchema = z.object({
+  assignedDoctorId: z.string().min(1),
+})
+
+router.post(
+  '/:id/assign-doctor',
+  validateBody(assignDoctorSchema),
+  asyncHandler(async (req, res) => {
+    const actorId = req.auth?.userId ?? 'system'
+    const result = await caseService.assignDoctor(
+      routeParam(req.params.id),
+      req.body.assignedDoctorId,
+      actorId,
+      req.tenantOrgId
+    )
+    res.json(result)
   })
 )
 
