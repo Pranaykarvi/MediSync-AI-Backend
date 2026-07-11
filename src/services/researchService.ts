@@ -56,10 +56,40 @@ export async function getExport(id: string): Promise<ResearchExport> {
   return found
 }
 
-export async function getExportDownload(id: string): Promise<{ url: string; format: string }> {
+function csvEscape(value: unknown): string {
+  const s = value == null ? '' : String(value)
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+export async function getExportCsv(
+  id: string,
+  organizationId?: string
+): Promise<{ filename: string; csv: string }> {
   const exp = await getExport(id)
+  if (exp.status !== 'ready') {
+    throw new AppError(409, 'Export is not ready for download')
+  }
+
+  const cases = (await repository.listCases({ organizationId })) as Array<
+    Record<string, unknown>
+  >
+
+  const header = [
+    'case_id',
+    'department',
+    'triage_level',
+    'status',
+    'pipeline_status',
+    'created_at',
+  ]
+  const rows = cases.map((c) =>
+    [c.id, c.department, c.triageLevel, c.status, c.pipelineStatus, c.createdAt]
+      .map(csvEscape)
+      .join(',')
+  )
+
   return {
-    url: `/api/v1/research/exports/${id}/download`,
-    format: exp.format ?? 'csv',
+    filename: `${exp.id}.csv`,
+    csv: [header.join(','), ...rows].join('\n'),
   }
 }

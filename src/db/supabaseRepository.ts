@@ -98,7 +98,54 @@ const USER_COLUMNS = [
   'organization_id', 'is_active',
 ] as const
 
+const BED_COLUMNS = [
+  'status', 'patient_id', 'patient_name', 'risk_score', 'case_id', 'admitted_at',
+] as const
+
+const OT_SCHEDULE_COLUMNS = [
+  'patient_id', 'patient_name', 'case_id', 'procedure_name', 'surgeon_id',
+  'surgeon_name', 'ot_number', 'scheduled_start', 'scheduled_end',
+  'actual_start', 'actual_end', 'status', 'notes', 'organization_id',
+] as const
+
+const PHARMACY_COLUMNS = [
+  'stock_units', 'min_threshold', 'last_restocked',
+] as const
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function bedRowToApi(row: Row): Row {
+  return {
+    id: row.id,
+    wardName: row.ward,
+    bedNumber: row.bed_number,
+    patientName: row.patient_name ?? undefined,
+    admittedAt: row.admitted_at ?? undefined,
+    riskScore: row.risk_score != null ? Number(row.risk_score) : undefined,
+    isOccupied: row.status === 'occupied',
+  }
+}
+
+function otRowToApi(row: Row): Row {
+  return {
+    id: row.id,
+    patientName: row.patient_name,
+    procedure: row.procedure_name,
+    scheduledAt: row.scheduled_start,
+    surgeon: row.surgeon_name,
+    status: row.status,
+  }
+}
+
+function pharmacyRowToApi(row: Row): Row {
+  return {
+    id: row.id,
+    drugName: row.drug_name,
+    stock: row.stock_units,
+    minStock: row.min_threshold,
+    isLowStock: Number(row.stock_units) < Number(row.min_threshold),
+  }
+}
 
 function computeAge(dateOfBirth: unknown): number | undefined {
   if (typeof dateOfBirth !== 'string' || !dateOfBirth) return undefined
@@ -458,14 +505,19 @@ export class SupabaseRepository implements IRepository {
   async listBeds(): Promise<unknown[]> {
     const { data, error } = await this.db.from('beds').select('*').order('bed_number')
     if (error) throw new Error(`listBeds: ${error.message}`)
-    return (data ?? []).map((row) => ({
-      wardName: row.ward,
-      bedNumber: row.bed_number,
-      patientName: row.patient_name ?? undefined,
-      admittedAt: row.admitted_at ?? undefined,
-      riskScore: row.risk_score != null ? Number(row.risk_score) : undefined,
-      isOccupied: row.status === 'occupied',
-    }))
+    return (data ?? []).map(bedRowToApi)
+  }
+
+  async updateBed(id: string, data: Record<string, unknown>): Promise<unknown | null> {
+    if (!UUID_RE.test(id)) return null
+    const { data: row, error } = await this.db
+      .from('beds')
+      .update(apiToRow(data, BED_COLUMNS))
+      .eq('id', id)
+      .select()
+      .maybeSingle()
+    if (error) throw new Error(`updateBed: ${error.message}`)
+    return row ? bedRowToApi(row) : null
   }
 
   async listOtSchedule(): Promise<unknown[]> {
@@ -474,25 +526,47 @@ export class SupabaseRepository implements IRepository {
       .select('*')
       .order('scheduled_start')
     if (error) throw new Error(`listOtSchedule: ${error.message}`)
-    return (data ?? []).map((row) => ({
-      id: row.id,
-      patientName: row.patient_name,
-      procedure: row.procedure_name,
-      scheduledAt: row.scheduled_start,
-      surgeon: row.surgeon_name,
-      status: row.status,
-    }))
+    return (data ?? []).map(otRowToApi)
+  }
+
+  async createOtBooking(data: Record<string, unknown>): Promise<unknown> {
+    const { data: row, error } = await this.db
+      .from('ot_schedule')
+      .insert(apiToRow(data, OT_SCHEDULE_COLUMNS))
+      .select()
+      .single()
+    if (error) throw new Error(`createOtBooking: ${error.message}`)
+    return otRowToApi(row)
+  }
+
+  async updateOtBooking(id: string, data: Record<string, unknown>): Promise<unknown | null> {
+    if (!UUID_RE.test(id)) return null
+    const { data: row, error } = await this.db
+      .from('ot_schedule')
+      .update(apiToRow(data, OT_SCHEDULE_COLUMNS))
+      .eq('id', id)
+      .select()
+      .maybeSingle()
+    if (error) throw new Error(`updateOtBooking: ${error.message}`)
+    return row ? otRowToApi(row) : null
   }
 
   async listPharmacyInventory(): Promise<unknown[]> {
     const { data, error } = await this.db.from('pharmacy_inventory').select('*').order('drug_name')
     if (error) throw new Error(`listPharmacyInventory: ${error.message}`)
-    return (data ?? []).map((row) => ({
-      drugName: row.drug_name,
-      stock: row.stock_units,
-      minStock: row.min_threshold,
-      isLowStock: Number(row.stock_units) < Number(row.min_threshold),
-    }))
+    return (data ?? []).map(pharmacyRowToApi)
+  }
+
+  async updatePharmacyStock(id: string, data: Record<string, unknown>): Promise<unknown | null> {
+    if (!UUID_RE.test(id)) return null
+    const { data: row, error } = await this.db
+      .from('pharmacy_inventory')
+      .update(apiToRow(data, PHARMACY_COLUMNS))
+      .eq('id', id)
+      .select()
+      .maybeSingle()
+    if (error) throw new Error(`updatePharmacyStock: ${error.message}`)
+    return row ? pharmacyRowToApi(row) : null
   }
 
   // -------------------------------------------------------------

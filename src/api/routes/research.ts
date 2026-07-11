@@ -31,8 +31,13 @@ router.get(
 router.get(
   '/exports/:id/download',
   asyncHandler(async (req, res) => {
-    const download = await researchService.getExportDownload(routeParam(req.params.id))
-    res.json(download)
+    const { filename, csv } = await researchService.getExportCsv(
+      routeParam(req.params.id),
+      req.tenantOrgId
+    )
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.send(csv)
   })
 )
 

@@ -125,8 +125,12 @@ export interface IRepository {
 
   // Operations
   listBeds(): Promise<unknown[]>
+  updateBed(id: string, data: Record<string, unknown>): Promise<unknown | null>
   listOtSchedule(): Promise<unknown[]>
+  createOtBooking(data: Record<string, unknown>): Promise<unknown>
+  updateOtBooking(id: string, data: Record<string, unknown>): Promise<unknown | null>
   listPharmacyInventory(): Promise<unknown[]>
+  updatePharmacyStock(id: string, data: Record<string, unknown>): Promise<unknown | null>
 
   // Analytics
   getAnalytics(organizationId?: string): Promise<AnalyticsData>
