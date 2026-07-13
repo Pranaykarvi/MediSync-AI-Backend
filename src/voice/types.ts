@@ -1,4 +1,4 @@
-export type VoicePersonaId = 'patient_intake' | 'doctor_dictation' | 'appointment_taker'
+export type VoicePersonaId = 'patient_intake' | 'doctor_dictation' | 'appointment_taker' | 'doctor_line'
 export type VoiceChannel = 'web_session' | 'in_app' | 'phone'
 export type VoiceSessionStatus = 'in_progress' | 'completed' | 'escalated' | 'abandoned'
 
@@ -13,6 +13,10 @@ export type VoiceToolName =
   | 'rescheduleAppointment'
   | 'sendConfirmation'
   | 'searchPatientVault'
+  | 'getAssignedPatientSummary'
+  | 'consultOnTreatment'
+  | 'getMyPatientsSummary'
+  | 'findAvailableSpecialist'
 
 export interface ToolDefinition {
   name: VoiceToolName

@@ -75,6 +75,9 @@ router.patch(
     } else if (req.body.status === 'active') {
       updates.status = 'active'
     }
+    if (typeof req.body.specialization === 'string') {
+      updates.specialization = req.body.specialization.trim() || null
+    }
 
     const updated = await repository.updateOrganizationMember(memberId, updates)
     if (!updated) {

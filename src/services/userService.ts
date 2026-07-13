@@ -85,8 +85,13 @@ export async function updateCurrentUser(
 ): Promise<UserRecord> {
   const current = await getCurrentUser(userId)
   const memberRaw = await repository.getOrganizationMemberByClerkId(userId)
-  if (isOrgMember(memberRaw) && updates.name) {
-    await repository.updateOrganizationMember(memberRaw.id, { name: updates.name })
+  if (isOrgMember(memberRaw)) {
+    const memberUpdates: Record<string, unknown> = {}
+    if (updates.name) memberUpdates.name = updates.name
+    if (typeof updates.specialty === 'string') memberUpdates.specialization = updates.specialty.trim() || null
+    if (Object.keys(memberUpdates).length > 0) {
+      await repository.updateOrganizationMember(memberRaw.id, memberUpdates)
+    }
   }
   await auditService.log({
     actorId,

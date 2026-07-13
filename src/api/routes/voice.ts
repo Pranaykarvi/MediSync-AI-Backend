@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { asyncHandler } from '../../middleware/errorHandler'
+import { asyncHandler, AppError } from '../../middleware/errorHandler'
 import { validateBody } from '../../middleware/validate'
 import { routeParam } from '../../lib/routeParams'
 import * as voiceService from '../../services/voiceService'
@@ -8,7 +8,7 @@ import * as voiceService from '../../services/voiceService'
 const router = Router()
 
 const startSessionSchema = z.object({
-  persona: z.enum(['patient_intake', 'doctor_dictation', 'appointment_taker']),
+  persona: z.enum(['patient_intake', 'doctor_dictation', 'appointment_taker', 'doctor_line']),
   patientId: z.string().optional(),
   caseId: z.string().optional(),
   language: z.string().optional(),
@@ -46,6 +46,9 @@ router.post(
   validateBody(startSessionSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
+    if (req.body.persona === 'doctor_line' && req.member?.role !== 'doctor') {
+      throw new AppError(403, 'The doctor_line persona is only available to doctors')
+    }
     const session = await voiceService.createVoiceSession({
       persona: req.body.persona,
       patientId: req.body.patientId,

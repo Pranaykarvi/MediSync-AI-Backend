@@ -22,6 +22,7 @@ export interface CaseFilters {
   pipelineStatus?: string
   search?: string
   organizationId?: string
+  doctorId?: string
 }
 
 export interface AlertFilters {

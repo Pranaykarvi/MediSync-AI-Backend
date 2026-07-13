@@ -303,6 +303,7 @@ export class SupabaseRepository implements IRepository {
     if (filters?.triageLevel) query = query.eq('triage_level', filters.triageLevel)
     if (filters?.department) query = query.eq('department', filters.department)
     if (filters?.pipelineStatus) query = query.eq('pipeline_status', filters.pipelineStatus)
+    if (filters?.doctorId) query = query.eq('assigned_doctor_id', filters.doctorId)
     const { data, error } = await query.order('updated_at', { ascending: false })
     if (error) throw new Error(`listCases: ${error.message}`)
     return (data ?? []).map(rowToApi)
@@ -1134,6 +1135,7 @@ export class SupabaseRepository implements IRepository {
     if (data.activatedAt !== undefined) payload.activated_at = data.activatedAt
     if (data.invitedAt !== undefined) payload.invited_at = data.invitedAt
     if (data.name !== undefined) payload.name = data.name
+    if (data.specialization !== undefined) payload.specialization = data.specialization
     payload.updated_at = new Date().toISOString()
     const { data: row, error } = await this.db
       .from('organization_members')

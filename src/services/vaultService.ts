@@ -174,8 +174,12 @@ export async function indexPatientDocumentsFromCases(
               })
               text = ocr.text
               if (text.trim()) {
-                // Persist OCR text back onto the case document metadata
-                const docs = (caseData.uploadedDocuments ?? []).map((d) =>
+                // Persist OCR text back onto the case document metadata.
+                // Use caseDocuments() so the helper resolves whichever field
+                // listCases() populates (documents vs uploadedDocuments) —
+                // reading caseData.uploadedDocuments directly is always undefined
+                // here and would write an empty array, wiping all documents.
+                const docs = caseDocuments(caseData).map((d) =>
                   d.id === doc.id
                     ? { ...d, ocrText: text, ocrStatus: 'complete' as const }
                     : d

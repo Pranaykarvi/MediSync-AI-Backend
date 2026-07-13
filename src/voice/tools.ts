@@ -14,7 +14,9 @@ export const PERSONA_ALLOWED_TOOLS: Record<VoicePersonaId, VoiceToolName[]> = {
     'bookAppointment',
     'rescheduleAppointment',
     'sendConfirmation',
+    'findAvailableSpecialist',
   ],
+  doctor_line: ['getAssignedPatientSummary', 'consultOnTreatment', 'getMyPatientsSummary'],
 }
 
 /** Clinical/case endpoints appointment_taker must never reach. */
@@ -25,6 +27,9 @@ export const CLINICAL_TOOL_NAMES: VoiceToolName[] = [
   'triggerPipeline',
   'queryPatientHistory',
   'searchPatientVault',
+  'getAssignedPatientSummary',
+  'consultOnTreatment',
+  'getMyPatientsSummary',
 ]
 
 export function isToolAllowedForPersona(
