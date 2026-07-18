@@ -85,12 +85,6 @@ export interface DrugWarningItem {
   recommendation: string
 }
 
-export const AGENT_WEIGHTS = {
-  hypothesis: 0.3,
-  lab: 0.25,
-  evidence: 0.15,
-  temporal: 0.1,
-  drug: 0.08,
-  imaging: 0.07,
-  epidemiological: 0.05,
-} as const
+// Consensus weights now live on each AgentDefinition in registry.ts
+// (consensusWeight) so newly registered agents join the weighted consensus
+// automatically — see buildConsensusDifferential in orchestrator.ts.

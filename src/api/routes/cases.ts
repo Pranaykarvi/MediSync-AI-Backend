@@ -7,6 +7,7 @@ import * as caseService from '../../services/caseService'
 import type { CaseFilters } from '../../db/repository'
 import { routeParam } from '../../lib/routeParams'
 import { pipelineLimiter, uploadLimiter } from '../../middleware/rateLimiter'
+import { requireRole } from '../../middleware/orgAuth'
 import type { OverrideReasonCode } from '../../types/case'
 
 const router = Router()
@@ -123,6 +124,7 @@ router.delete(
 router.post(
   '/:id/pipeline/trigger',
   pipelineLimiter,
+  requireRole('doctor', 'hospital_admin'),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
     const result = await caseService.triggerPipeline(routeParam(req.params.id), actorId, req.tenantOrgId)
@@ -153,6 +155,7 @@ router.get(
 
 router.put(
   '/:id/differential/:dxId',
+  requireRole('doctor', 'hospital_admin'),
   validateBody(diagnosisDecisionSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
@@ -341,6 +344,7 @@ const assignDoctorSchema = z.object({
 
 router.post(
   '/:id/assign-doctor',
+  requireRole('hospital_admin', 'front_desk'),
   validateBody(assignDoctorSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'

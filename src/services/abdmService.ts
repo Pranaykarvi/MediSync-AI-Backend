@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { withResilience } from '../lib/withResilience'
 import { env } from '../config/env'
 import { logger } from '../lib/logger'
 import { repository } from '../db/repository'
@@ -39,17 +40,21 @@ export async function fetchABHAPatientRecord(abhaId: string): Promise<ABHAPatien
   }
 
   try {
-    const response = await axios.get<{ profile?: ABHAPatientRecord }>(
-      `${env.ABDM_BASE_URL}/v1/abha/${abhaId}/profile`,
-      {
-        headers: {
-          'X-CM-ID': env.ABDM_CLIENT_ID,
-          Authorization: `Bearer ${env.ABDM_CLIENT_SECRET}`,
-        },
-        timeout: 10_000,
-      }
+    const response = await withResilience(
+      () =>
+        axios.get<{ profile?: ABHAPatientRecord }>(
+          `${env.ABDM_BASE_URL}/v1/abha/${abhaId}/profile`,
+          {
+            headers: {
+              'X-CM-ID': env.ABDM_CLIENT_ID,
+              Authorization: `Bearer ${env.ABDM_CLIENT_SECRET}`,
+            },
+            timeout: 10_000,
+          }
+        ),
+      { timeoutMs: 10_000, retries: 2, circuitKey: 'abdm', fallback: null }
     )
-    return response.data.profile ?? null
+    return response?.data.profile ?? null
   } catch (error) {
     logger.warn('ABDM lookup failed', {
       error: error instanceof Error ? error.message : String(error),

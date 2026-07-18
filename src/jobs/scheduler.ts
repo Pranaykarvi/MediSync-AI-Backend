@@ -16,8 +16,8 @@ function pipelineTimeoutGuard(): void {
     })
 }
 
-function vitalsDeteriorationCheck(): void {
-  runAlertMonitor()
+function criticalAlertEscalationCheck(): void {
+  void runAlertMonitor()
 }
 
 function sendFollowUpReminders(): void {
@@ -34,7 +34,7 @@ function computeWeeklyAnalytics(): void {
 
 export function startScheduler(): void {
   cron.schedule('*/5 * * * *', pipelineTimeoutGuard)
-  cron.schedule('0 * * * *', vitalsDeteriorationCheck)
+  cron.schedule('*/5 * * * *', criticalAlertEscalationCheck)
   cron.schedule('0 6 * * *', sendFollowUpReminders)
   cron.schedule('0 */6 * * *', refreshIDSPData)
   cron.schedule('0 0 * * 0', computeWeeklyAnalytics)

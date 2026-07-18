@@ -13,6 +13,7 @@ const mockUpdateCase = vi.fn()
 const mockSetPipelineJob = vi.fn()
 const mockListCases = vi.fn()
 const mockGetPatientById = vi.fn()
+const ORG = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 
 vi.mock('../db/repository', () => ({
   repository: {
@@ -78,7 +79,7 @@ describe('triggerPipeline — idempotency', () => {
   it('returns 409 AppError when pipeline is already running', async () => {
     mockGetCaseById.mockResolvedValue(baseCase('running'))
 
-    await expect(triggerPipeline('CASE-002', 'DOC-001')).rejects.toMatchObject({
+    await expect(triggerPipeline('CASE-002', 'DOC-001', ORG)).rejects.toMatchObject({
       statusCode: 409,
     })
     // updateCase must NOT be called — we didn't start a second run
@@ -89,12 +90,12 @@ describe('triggerPipeline — idempotency', () => {
     mockGetCaseById.mockResolvedValue(baseCase('idle'))
     mockUpdateCase.mockResolvedValue(baseCase('running'))
 
-    const result = await triggerPipeline('CASE-002', 'DOC-001')
+    const result = await triggerPipeline('CASE-002', 'DOC-001', ORG)
     expect(result.jobId).toMatch(/^job-CASE-002-/)
     expect(mockUpdateCase).toHaveBeenCalledWith(
       'CASE-002',
       expect.objectContaining({ pipelineStatus: 'running' }),
-      undefined
+      ORG
     )
   })
 })
@@ -117,7 +118,8 @@ describe('updateDiagnosisDecision — override reason persistence', () => {
       'Disagrees with imaging',
       undefined,
       'imaging_conflict',
-      'Chest X-ray shows clear lung fields, not consistent with pneumonia'
+      'Chest X-ray shows clear lung fields, not consistent with pneumonia',
+      ORG
     )
 
     const dx = updated.find((d: { id: string }) => d.id === 'DIAG-001')
@@ -131,7 +133,12 @@ describe('updateDiagnosisDecision — override reason persistence', () => {
       'CASE-002',
       'DIAG-001',
       'accepted',
-      'DOC-001'
+      'DOC-001',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ORG
     )
     expect(updated).toHaveLength(1)
     expect(updated[0].id).toBe('DIAG-001')

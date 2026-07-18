@@ -19,6 +19,8 @@ import researchRouter from './routes/research'
 import communityHealthRouter from './routes/communityHealth'
 import usersRouter from './routes/users'
 import voiceRouter from './routes/voice'
+import receptionRouter from './routes/reception'
+import { ultravoxWebhookHandler } from './routes/voicePublic'
 
 export const apiRouter = Router()
 
@@ -26,6 +28,9 @@ apiRouter.use(clerkMiddleware)
 
 // Public routes — no auth
 apiRouter.use('/public', publicRouter)
+
+// Ultravox call-lifecycle webhook (spec path) — signed by Ultravox, no Clerk auth
+apiRouter.post('/voice/webhook/ultravox', ultravoxWebhookHandler)
 
 // Platform admin routes — separate Clerk auth gate inside router
 apiRouter.use('/platform', platformRouter)
@@ -51,5 +56,6 @@ apiRouter.use('/operations', operationsRouter)
 apiRouter.use('/audit', auditRouter)
 apiRouter.use('/research', researchRouter)
 apiRouter.use('/community-health', communityHealthRouter)
+apiRouter.use('/reception', receptionRouter)
 apiRouter.use('/users', usersRouter)
 apiRouter.use('/voice', voiceRouter)

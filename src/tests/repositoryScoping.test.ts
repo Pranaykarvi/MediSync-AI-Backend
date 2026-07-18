@@ -28,21 +28,21 @@ describe('repository org scoping (live-path contract)', () => {
   it('getPatient passes organizationId to repository — cross-org returns 404', async () => {
     mockGetPatientById.mockResolvedValue(null)
 
-    await expect(getPatient('patient-a', 'org-b')).rejects.toThrow(/not found/)
-    expect(mockGetPatientById).toHaveBeenCalledWith('patient-a', 'org-b')
+    await expect(getPatient('patient-a', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')).rejects.toThrow(/not found/)
+    expect(mockGetPatientById).toHaveBeenCalledWith('patient-a', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
   })
 
   it('getCase passes organizationId to repository — cross-org returns 404', async () => {
     mockGetCaseById.mockResolvedValue(null)
 
-    await expect(getCase('case-a', 'org-b')).rejects.toThrow(/not found/)
-    expect(mockGetCaseById).toHaveBeenCalledWith('case-a', 'org-b')
+    await expect(getCase('case-a', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')).rejects.toThrow(/not found/)
+    expect(mockGetCaseById).toHaveBeenCalledWith('case-a', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
   })
 
   it('listCases is always filtered by organizationId at repository layer', async () => {
     const { listCases } = await import('../services/caseService')
-    await listCases({ organizationId: 'org-a' })
-    expect(mockListCases).toHaveBeenCalledWith({ organizationId: 'org-a' })
+    await listCases({ organizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' })
+    expect(mockListCases).toHaveBeenCalledWith({ organizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' })
   })
 })
 
@@ -58,7 +58,7 @@ describe('requireOrganizationId — hard assertion unit tests', () => {
       requireOrganizationId(undefined)
     } catch (e) {
       expect((e as AppError).statusCode).toBe(403)
-      expect((e as AppError).message).toMatch(/Organization context required/)
+      expect((e as AppError).message).toMatch(/TENANT_ISOLATION_VIOLATION/)
     }
   })
 
@@ -92,8 +92,8 @@ describe('list methods — no orgId → hard failure (service-layer contract)', 
       return Promise.resolve([])
     })
     const { listCases } = await import('../services/caseService')
-    await expect(listCases({})).rejects.toThrow(/Organization context required/)
-    await expect(listCases()).rejects.toThrow(/Organization context required/)
+    await expect(listCases({})).rejects.toThrow(/TENANT_ISOLATION_VIOLATION/)
+    await expect(listCases()).rejects.toThrow(/TENANT_ISOLATION_VIOLATION/)
   })
 
   it('listCases: calling with valid UUID succeeds', async () => {

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getSupabase } from '../config/supabase'
 import { logger } from '../lib/logger'
-import { requireOrganizationId, scopeByOrganizationId } from '../lib/tenantScope'
+import { requireOrganizationId, scopeToOrganization } from '../lib/tenantScope'
 import type {
   IRepository,
   PatientFilters,
@@ -119,6 +119,8 @@ function bedRowToApi(row: Row): Row {
     id: row.id,
     wardName: row.ward,
     bedNumber: row.bed_number,
+    patientId: row.patient_id ?? undefined,
+    caseId: row.case_id ?? undefined,
     patientName: row.patient_name ?? undefined,
     admittedAt: row.admitted_at ?? undefined,
     riskScore: row.risk_score != null ? Number(row.risk_score) : undefined,
@@ -237,7 +239,7 @@ export class SupabaseRepository implements IRepository {
   async getPatientById(id: string, organizationId?: string): Promise<unknown | null> {
     if (!UUID_RE.test(id)) return null
     let query = this.db.from('patients').select('*, cases(count)').eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getPatientById: ${error.message}`)
     return data ? patientRowToApi(data) : null
@@ -245,13 +247,14 @@ export class SupabaseRepository implements IRepository {
 
   async getPatientByAbhaId(abhaId: string, organizationId?: string): Promise<unknown | null> {
     let query = this.db.from('patients').select('*, cases(count)').eq('abha_id', abhaId)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getPatientByAbhaId: ${error.message}`)
     return data ? patientRowToApi(data) : null
   }
 
   async createPatient(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
     const { data: row, error } = await this.db
       .from('patients')
       .insert(patientApiToRow(data))
@@ -271,7 +274,7 @@ export class SupabaseRepository implements IRepository {
       .from('patients')
       .update(patientApiToRow(data))
       .eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data: row, error } = await query.select().maybeSingle()
     if (error) throw new Error(`updatePatient: ${error.message}`)
     return row ? patientRowToApi(row) : null
@@ -312,7 +315,7 @@ export class SupabaseRepository implements IRepository {
   async getCaseById(id: string, organizationId?: string): Promise<unknown | null> {
     if (!UUID_RE.test(id)) return null
     let query = this.db.from('cases').select('*').eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getCaseById: ${error.message}`)
     return data ? rowToApi(data) : null
@@ -322,6 +325,7 @@ export class SupabaseRepository implements IRepository {
     data: Record<string, unknown>,
     _listItem: Record<string, unknown>
   ): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
     const { data: row, error } = await this.db
       .from('cases')
       .insert(apiToRow(data, CASE_COLUMNS))
@@ -341,7 +345,7 @@ export class SupabaseRepository implements IRepository {
       .from('cases')
       .update(apiToRow(data, CASE_COLUMNS))
       .eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data: row, error } = await query.select().maybeSingle()
     if (error) throw new Error(`updateCase: ${error.message}`)
     return row ? rowToApi(row) : null
@@ -351,8 +355,8 @@ export class SupabaseRepository implements IRepository {
   // Alerts
   // -------------------------------------------------------------
   async listAlerts(filters?: AlertFilters): Promise<unknown[]> {
-    let query = this.db.from('alerts').select('*')
-    if (filters?.organizationId) query = query.eq('organization_id', filters.organizationId)
+    const orgId = requireOrganizationId(filters?.organizationId)
+    let query = this.db.from('alerts').select('*').eq('organization_id', orgId)
     if (filters?.severity) query = query.eq('severity', filters.severity)
     if (filters?.status) query = query.eq('status', filters.status)
     if (filters?.type) query = query.eq('type', filters.type)
@@ -368,13 +372,14 @@ export class SupabaseRepository implements IRepository {
   async getAlertById(id: string, organizationId?: string): Promise<unknown | null> {
     if (!UUID_RE.test(id)) return null
     let query = this.db.from('alerts').select('*').eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getAlertById: ${error.message}`)
     return data ? rowToApi(data) : null
   }
 
   async createAlert(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
     const { data: row, error } = await this.db
       .from('alerts')
       .insert(apiToRow(data, ALERT_COLUMNS))
@@ -394,7 +399,7 @@ export class SupabaseRepository implements IRepository {
       .from('alerts')
       .update(apiToRow(data, ALERT_COLUMNS))
       .eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data: row, error } = await query.select().maybeSingle()
     if (error) throw new Error(`updateAlert: ${error.message}`)
     return row ? rowToApi(row) : null
@@ -405,7 +410,7 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   async listPrescriptions(organizationId?: string): Promise<unknown[]> {
     let query = this.db.from('prescriptions').select('*')
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.order('issued_at', { ascending: false })
     if (error) throw new Error(`listPrescriptions: ${error.message}`)
     return (data ?? []).map((row) => ({ ...rowToApi(row), diagnosisIcdCode: row.diagnosis_icd }))
@@ -414,13 +419,14 @@ export class SupabaseRepository implements IRepository {
   async getPrescriptionById(id: string, organizationId?: string): Promise<unknown | null> {
     if (!UUID_RE.test(id)) return null
     let query = this.db.from('prescriptions').select('*').eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getPrescriptionById: ${error.message}`)
     return data ? { ...rowToApi(data), diagnosisIcdCode: data.diagnosis_icd } : null
   }
 
   async createPrescription(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
     const payload: Row = { ...data }
     if (payload.diagnosisIcdCode !== undefined) {
       payload.diagnosisIcd = payload.diagnosisIcdCode
@@ -444,7 +450,7 @@ export class SupabaseRepository implements IRepository {
       .from('prescriptions')
       .update(apiToRow(data, PRESCRIPTION_COLUMNS))
       .eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data: row, error } = await query.select().maybeSingle()
     if (error) throw new Error(`updatePrescription: ${error.message}`)
     return row ? { ...rowToApi(row), diagnosisIcdCode: row.diagnosis_icd } : null
@@ -455,7 +461,7 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   async listTelemedicineSessions(organizationId?: string): Promise<unknown[]> {
     let query = this.db.from('telemedicine_sessions').select('*')
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.order('scheduled_at', { ascending: true })
     if (error) throw new Error(`listTelemedicineSessions: ${error.message}`)
     return (data ?? []).map((row) => ({ ...rowToApi(row), duration: row.duration_min }))
@@ -464,13 +470,14 @@ export class SupabaseRepository implements IRepository {
   async getTelemedicineSessionById(id: string, organizationId?: string): Promise<unknown | null> {
     if (!UUID_RE.test(id)) return null
     let query = this.db.from('telemedicine_sessions').select('*').eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getTelemedicineSessionById: ${error.message}`)
     return data ? { ...rowToApi(data), duration: data.duration_min } : null
   }
 
   async createTelemedicineSession(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
     const payload: Row = { ...data }
     if (payload.duration !== undefined) payload.durationMin = payload.duration
     const { data: row, error } = await this.db
@@ -494,7 +501,7 @@ export class SupabaseRepository implements IRepository {
       .from('telemedicine_sessions')
       .update(apiToRow(payload, TELEMEDICINE_COLUMNS))
       .eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data: row, error } = await query.select().maybeSingle()
     if (error) throw new Error(`updateTelemedicineSession: ${error.message}`)
     return row ? { ...rowToApi(row), duration: row.duration_min } : null
@@ -503,34 +510,48 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   // Operations
   // -------------------------------------------------------------
-  async listBeds(): Promise<unknown[]> {
-    const { data, error } = await this.db.from('beds').select('*').order('bed_number')
+  async listBeds(organizationId?: string): Promise<unknown[]> {
+    const orgId = requireOrganizationId(organizationId)
+    const { data, error } = await this.db
+      .from('beds')
+      .select('*')
+      .eq('organization_id', orgId)
+      .order('bed_number')
     if (error) throw new Error(`listBeds: ${error.message}`)
     return (data ?? []).map(bedRowToApi)
   }
 
-  async updateBed(id: string, data: Record<string, unknown>): Promise<unknown | null> {
+  async updateBed(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null> {
+    const orgId = requireOrganizationId(organizationId)
     if (!UUID_RE.test(id)) return null
     const { data: row, error } = await this.db
       .from('beds')
       .update(apiToRow(data, BED_COLUMNS))
       .eq('id', id)
+      .eq('organization_id', orgId)
       .select()
       .maybeSingle()
     if (error) throw new Error(`updateBed: ${error.message}`)
     return row ? bedRowToApi(row) : null
   }
 
-  async listOtSchedule(): Promise<unknown[]> {
+  async listOtSchedule(organizationId?: string): Promise<unknown[]> {
+    const orgId = requireOrganizationId(organizationId)
     const { data, error } = await this.db
       .from('ot_schedule')
       .select('*')
+      .eq('organization_id', orgId)
       .order('scheduled_start')
     if (error) throw new Error(`listOtSchedule: ${error.message}`)
     return (data ?? []).map(otRowToApi)
   }
 
   async createOtBooking(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
     const { data: row, error } = await this.db
       .from('ot_schedule')
       .insert(apiToRow(data, OT_SCHEDULE_COLUMNS))
@@ -540,30 +561,47 @@ export class SupabaseRepository implements IRepository {
     return otRowToApi(row)
   }
 
-  async updateOtBooking(id: string, data: Record<string, unknown>): Promise<unknown | null> {
+  async updateOtBooking(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null> {
+    const orgId = requireOrganizationId(organizationId)
     if (!UUID_RE.test(id)) return null
     const { data: row, error } = await this.db
       .from('ot_schedule')
       .update(apiToRow(data, OT_SCHEDULE_COLUMNS))
       .eq('id', id)
+      .eq('organization_id', orgId)
       .select()
       .maybeSingle()
     if (error) throw new Error(`updateOtBooking: ${error.message}`)
     return row ? otRowToApi(row) : null
   }
 
-  async listPharmacyInventory(): Promise<unknown[]> {
-    const { data, error } = await this.db.from('pharmacy_inventory').select('*').order('drug_name')
+  async listPharmacyInventory(organizationId?: string): Promise<unknown[]> {
+    const orgId = requireOrganizationId(organizationId)
+    const { data, error } = await this.db
+      .from('pharmacy_inventory')
+      .select('*')
+      .eq('organization_id', orgId)
+      .order('drug_name')
     if (error) throw new Error(`listPharmacyInventory: ${error.message}`)
     return (data ?? []).map(pharmacyRowToApi)
   }
 
-  async updatePharmacyStock(id: string, data: Record<string, unknown>): Promise<unknown | null> {
+  async updatePharmacyStock(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null> {
+    const orgId = requireOrganizationId(organizationId)
     if (!UUID_RE.test(id)) return null
     const { data: row, error } = await this.db
       .from('pharmacy_inventory')
       .update(apiToRow(data, PHARMACY_COLUMNS))
       .eq('id', id)
+      .eq('organization_id', orgId)
       .select()
       .maybeSingle()
     if (error) throw new Error(`updatePharmacyStock: ${error.message}`)
@@ -573,14 +611,15 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   // Analytics (live SQL aggregates via RPC — see migration 006)
   // -------------------------------------------------------------
-  async getAnalytics(_organizationId?: string): Promise<AnalyticsData> {
+  async getAnalytics(organizationId?: string): Promise<AnalyticsData> {
+    const orgId = requireOrganizationId(organizationId)
     const [summary, accuracy, calibration, disagreement, volume, conditions] = await Promise.all([
-      this.rpc('analytics_summary'),
-      this.rpc('diagnostic_accuracy_daily', { days: 30 }),
-      this.rpc('confidence_calibration'),
-      this.rpc('agent_disagreement_by_department'),
-      this.rpc('case_volume_daily', { days: 30 }),
-      this.rpc('top_conditions', { max_rows: 10 }),
+      this.rpc('analytics_summary', { p_organization_id: orgId }),
+      this.rpc('diagnostic_accuracy_daily', { days: 30, p_organization_id: orgId }),
+      this.rpc('confidence_calibration', { p_organization_id: orgId }),
+      this.rpc('agent_disagreement_by_department', { p_organization_id: orgId }),
+      this.rpc('case_volume_daily', { days: 30, p_organization_id: orgId }),
+      this.rpc('top_conditions', { max_rows: 10, p_organization_id: orgId }),
     ])
 
     return {
@@ -648,7 +687,7 @@ export class SupabaseRepository implements IRepository {
 
   async listUsers(organizationId?: string): Promise<unknown[]> {
     let query = this.db.from('users').select('*')
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.order('created_at')
     if (error) throw new Error(`listUsers: ${error.message}`)
     return (data ?? []).map((row) => this.userRowToApi(row))
@@ -659,7 +698,7 @@ export class SupabaseRepository implements IRepository {
     query = UUID_RE.test(id)
       ? query.or(`id.eq.${id},clerk_user_id.eq.${id}`)
       : query.eq('clerk_user_id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getUserById: ${error.message}`)
     return data ? this.userRowToApi(data) : null
@@ -698,9 +737,10 @@ export class SupabaseRepository implements IRepository {
   }
 
   async listAudit(filters?: AuditFilters): Promise<unknown[]> {
+    const orgId = requireOrganizationId(filters?.organizationId)
     const limit = filters?.limit ?? 100
     const offset = filters?.offset ?? 0
-    let query = this.db.from('audit_log').select('*')
+    let query = this.db.from('audit_log').select('*').eq('organization_id', orgId)
     if (filters?.actorId) query = query.eq('actor_id', filters.actorId)
     if (filters?.actionType) query = query.eq('action_type', filters.actionType)
     if (filters?.entityId) query = query.eq('entity_id', filters.entityId)
@@ -725,6 +765,7 @@ export class SupabaseRepository implements IRepository {
         entity_id: first(entry.entityId) ?? first(entry.resource),
         description: first(entry.description) ?? first(entry.details),
         metadata: entry.metadata ?? {},
+        organization_id: entry.organizationId ?? null,
       })
       .select()
       .single()
@@ -737,13 +778,14 @@ export class SupabaseRepository implements IRepository {
   // -------------------------------------------------------------
   async listResearchExports(organizationId?: string): Promise<unknown[]> {
     let query = this.db.from('research_exports').select('*')
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.order('created_at', { ascending: false })
     if (error) throw new Error(`listResearchExports: ${error.message}`)
     return (data ?? []).map(rowToApi)
   }
 
   async createResearchExport(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
     const { data: row, error } = await this.db
       .from('research_exports')
       .insert(apiToRow(data, RESEARCH_EXPORT_COLUMNS))
@@ -757,12 +799,10 @@ export class SupabaseRepository implements IRepository {
   // Community health
   // -------------------------------------------------------------
   async getCommunityHealth(organizationId?: string): Promise<CommunityHealthData> {
-    let patientsQuery = this.db.from('community_patients').select('*')
-    let visitsQuery = this.db.from('community_health_visits').select('*')
-    let referralsQuery = this.db.from('community_health_referrals').select('*')
-    patientsQuery = scopeByOrganizationId(patientsQuery, organizationId)
-    visitsQuery = scopeByOrganizationId(visitsQuery, organizationId)
-    referralsQuery = scopeByOrganizationId(referralsQuery, organizationId)
+    const orgId = requireOrganizationId(organizationId)
+    const patientsQuery = this.db.from('community_patients').select('*').eq('organization_id', orgId)
+    const visitsQuery = this.db.from('community_health_visits').select('*').eq('organization_id', orgId)
+    const referralsQuery = this.db.from('community_health_referrals').select('*').eq('organization_id', orgId)
 
     const [patients, visits, referrals] = await Promise.all([
       patientsQuery.order('name'),
@@ -784,6 +824,7 @@ export class SupabaseRepository implements IRepository {
   }
 
   async createCommunityVisit(data: Record<string, unknown>): Promise<unknown> {
+    const orgId = requireOrganizationId(data.organizationId as string | undefined)
     const { data: row, error } = await this.db
       .from('community_health_visits')
       .insert({
@@ -792,6 +833,7 @@ export class SupabaseRepository implements IRepository {
         purpose: String(data.purpose ?? 'Visit'),
         status: String(data.status ?? 'scheduled'),
         scheduled_at: String(data.scheduledAt ?? new Date().toISOString()),
+        organization_id: orgId,
       })
       .select()
       .single()
@@ -799,7 +841,31 @@ export class SupabaseRepository implements IRepository {
     return rowToApi(row)
   }
 
+  async updateCommunityVisit(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null> {
+    const orgId = requireOrganizationId(organizationId)
+    if (!UUID_RE.test(id)) return null
+    const payload: Row = {}
+    if (data.status !== undefined) payload.status = data.status
+    if (data.completedAt !== undefined) payload.completed_at = data.completedAt
+    if (data.notes !== undefined) payload.notes = data.notes
+    if (data.vitalsRecorded !== undefined) payload.vitals_recorded = data.vitalsRecorded
+    const { data: row, error } = await this.db
+      .from('community_health_visits')
+      .update(payload)
+      .eq('id', id)
+      .eq('organization_id', orgId)
+      .select()
+      .maybeSingle()
+    if (error) throw new Error(`updateCommunityVisit: ${error.message}`)
+    return row ? rowToApi(row) : null
+  }
+
   async createCommunityReferral(data: Record<string, unknown>): Promise<unknown> {
+    const orgId = requireOrganizationId(data.organizationId as string | undefined)
     const { data: row, error } = await this.db
       .from('community_health_referrals')
       .insert({
@@ -808,6 +874,7 @@ export class SupabaseRepository implements IRepository {
         facility: String(data.facility ?? ''),
         reason: String(data.reason ?? ''),
         status: String(data.status ?? 'pending'),
+        organization_id: orgId,
       })
       .select()
       .single()
@@ -1148,6 +1215,194 @@ export class SupabaseRepository implements IRepository {
   }
 
   // -------------------------------------------------------------
+  // Health record events (longitudinal patient timeline)
+  // -------------------------------------------------------------
+  async createHealthRecordEvent(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const orgId = requireOrganizationId(data.organizationId as string | undefined)
+    const { data: row, error } = await this.db
+      .from('health_record_events')
+      .insert({
+        patient_id: data.patientId,
+        organization_id: orgId,
+        event_type: data.eventType,
+        summary: data.summary,
+        clinical_data: data.clinicalData ?? {},
+        case_id: data.caseId && UUID_RE.test(String(data.caseId)) ? data.caseId : null,
+        voice_session_id:
+          data.voiceSessionId && UUID_RE.test(String(data.voiceSessionId))
+            ? data.voiceSessionId
+            : null,
+        recorded_by: data.recordedBy ?? 'system',
+      })
+      .select()
+      .single()
+    if (error) throw new Error(`createHealthRecordEvent: ${error.message}`)
+    return rowToApi(row)
+  }
+
+  async markHealthRecordEventIndexed(id: string): Promise<void> {
+    if (!UUID_RE.test(id)) return
+    const { error } = await this.db
+      .from('health_record_events')
+      .update({ is_pinecone_indexed: true })
+      .eq('id', id)
+    if (error) throw new Error(`markHealthRecordEventIndexed: ${error.message}`)
+  }
+
+  async listHealthRecordEvents(filters: {
+    patientId: string
+    organizationId?: string
+    eventTypes?: string[]
+    limit?: number
+    offset?: number
+  }): Promise<unknown[]> {
+    const orgId = requireOrganizationId(filters.organizationId)
+    const limit = filters.limit ?? 50
+    const offset = filters.offset ?? 0
+    let query = this.db
+      .from('health_record_events')
+      .select('*')
+      .eq('organization_id', orgId)
+      .eq('patient_id', filters.patientId)
+    if (filters.eventTypes && filters.eventTypes.length > 0) {
+      query = query.in('event_type', filters.eventTypes)
+    }
+    const { data, error } = await query
+      .order('recorded_at', { ascending: false })
+      .range(offset, offset + limit - 1)
+    if (error) throw new Error(`listHealthRecordEvents: ${error.message}`)
+    return (data ?? []).map(rowToApi)
+  }
+
+  // -------------------------------------------------------------
+  // Reception queue (live intake dashboard)
+  // -------------------------------------------------------------
+  private receptionRowToApi(row: Row): Row {
+    return rowToApi(row)
+  }
+
+  async upsertReceptionQueueBySession(data: Record<string, unknown>): Promise<unknown> {
+    const orgId = requireOrganizationId(data.organizationId as string | undefined)
+    const payload: Row = {
+      voice_session_id: data.voiceSessionId,
+      organization_id: orgId,
+    }
+    if (data.patientId !== undefined) {
+      payload.patient_id =
+        data.patientId && UUID_RE.test(String(data.patientId)) ? data.patientId : null
+    }
+    if (data.patientName !== undefined) payload.patient_name = data.patientName
+    if (data.chiefComplaint !== undefined) payload.chief_complaint = data.chiefComplaint
+    if (data.urgencyLevel !== undefined) payload.urgency_level = data.urgencyLevel
+    if (data.urgencyReason !== undefined) payload.urgency_reason = data.urgencyReason
+    if (data.liveTranscript !== undefined) payload.live_transcript = data.liveTranscript
+    if (data.suggestedDoctors !== undefined) payload.suggested_doctors = data.suggestedDoctors
+    if (data.extractedSymptoms !== undefined) payload.extracted_symptoms = data.extractedSymptoms
+    if (data.extractedMedications !== undefined)
+      payload.extracted_medications = data.extractedMedications
+    if (data.status !== undefined) payload.status = data.status
+    if (data.callEndedAt !== undefined) payload.call_ended_at = data.callEndedAt
+    const { data: row, error } = await this.db
+      .from('reception_queue')
+      .upsert(payload, { onConflict: 'voice_session_id' })
+      .select()
+      .single()
+    if (error) throw new Error(`upsertReceptionQueueBySession: ${error.message}`)
+    return this.receptionRowToApi(row)
+  }
+
+  async updateReceptionQueueBySession(
+    voiceSessionId: string,
+    data: Record<string, unknown>
+  ): Promise<unknown | null> {
+    if (!UUID_RE.test(voiceSessionId)) return null
+    const patch: Row = {}
+    if (data.status !== undefined) patch.status = data.status
+    if (data.callEndedAt !== undefined) patch.call_ended_at = data.callEndedAt
+    if (data.liveTranscript !== undefined) patch.live_transcript = data.liveTranscript
+    if (data.chiefComplaint !== undefined) patch.chief_complaint = data.chiefComplaint
+    if (data.extractedSymptoms !== undefined) patch.extracted_symptoms = data.extractedSymptoms
+    if (data.extractedMedications !== undefined)
+      patch.extracted_medications = data.extractedMedications
+    if (data.suggestedDoctors !== undefined) patch.suggested_doctors = data.suggestedDoctors
+    if (data.urgencyLevel !== undefined) patch.urgency_level = data.urgencyLevel
+    if (data.urgencyReason !== undefined) patch.urgency_reason = data.urgencyReason
+    if (data.patientId !== undefined) patch.patient_id = data.patientId
+    if (data.patientName !== undefined) patch.patient_name = data.patientName
+    const { data: row, error } = await this.db
+      .from('reception_queue')
+      .update(patch)
+      .eq('voice_session_id', voiceSessionId)
+      .select()
+      .maybeSingle()
+    if (error) throw new Error(`updateReceptionQueueBySession: ${error.message}`)
+    return row ? this.receptionRowToApi(row) : null
+  }
+
+  async updateReceptionQueueById(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null> {
+    const orgId = requireOrganizationId(organizationId)
+    if (!UUID_RE.test(id)) return null
+    const patch: Row = {}
+    if (data.status !== undefined) patch.status = data.status
+    if (data.urgencyLevel !== undefined) patch.urgency_level = data.urgencyLevel
+    if (data.urgencyReason !== undefined) patch.urgency_reason = data.urgencyReason
+    if (data.assignedToDoctorId !== undefined) patch.assigned_to_doctor_id = data.assignedToDoctorId
+    if (data.callEndedAt !== undefined) patch.call_ended_at = data.callEndedAt
+    const { data: row, error } = await this.db
+      .from('reception_queue')
+      .update(patch)
+      .eq('id', id)
+      .eq('organization_id', orgId)
+      .select()
+      .maybeSingle()
+    if (error) throw new Error(`updateReceptionQueueById: ${error.message}`)
+    return row ? this.receptionRowToApi(row) : null
+  }
+
+  async listReceptionQueue(filters: {
+    organizationId?: string
+    statuses?: string[]
+    date?: string
+    limit?: number
+    offset?: number
+  }): Promise<unknown[]> {
+    const orgId = requireOrganizationId(filters.organizationId)
+    const limit = filters.limit ?? 50
+    const offset = filters.offset ?? 0
+    let query = this.db.from('reception_queue').select('*').eq('organization_id', orgId)
+    if (filters.statuses && filters.statuses.length > 0) {
+      query = query.in('status', filters.statuses)
+    }
+    if (filters.date) {
+      const dayStart = `${filters.date}T00:00:00.000Z`
+      const dayEnd = `${filters.date}T23:59:59.999Z`
+      query = query.gte('call_started_at', dayStart).lte('call_started_at', dayEnd)
+    }
+    const { data, error } = await query
+      .order('call_started_at', { ascending: false })
+      .range(offset, offset + limit - 1)
+    if (error) throw new Error(`listReceptionQueue: ${error.message}`)
+    return (data ?? []).map((row) => this.receptionRowToApi(row))
+  }
+
+  async getReceptionQueueById(id: string, organizationId?: string): Promise<unknown | null> {
+    const orgId = requireOrganizationId(organizationId)
+    if (!UUID_RE.test(id)) return null
+    const { data, error } = await this.db
+      .from('reception_queue')
+      .select('*')
+      .eq('id', id)
+      .eq('organization_id', orgId)
+      .maybeSingle()
+    if (error) throw new Error(`getReceptionQueueById: ${error.message}`)
+    return data ? this.receptionRowToApi(data) : null
+  }
+
+  // -------------------------------------------------------------
   // Platform audit log
   // -------------------------------------------------------------
   async writePlatformAudit(entry: {
@@ -1223,6 +1478,11 @@ export class SupabaseRepository implements IRepository {
     if (data.escalationReason !== undefined) patch.escalation_reason = data.escalationReason
     if (data.caseId !== undefined) patch.case_id = data.caseId
     if (data.endedAt !== undefined) patch.ended_at = data.endedAt
+    if (data.conversationSummary !== undefined) patch.conversation_summary = data.conversationSummary
+    if (data.extractedClinicalData !== undefined)
+      patch.extracted_clinical_data = data.extractedClinicalData
+    if (data.healthRecordEventId !== undefined)
+      patch.health_record_event_id = data.healthRecordEventId
     const { data: row, error } = await this.db
       .from('voice_sessions')
       .update(patch)
@@ -1236,9 +1496,31 @@ export class SupabaseRepository implements IRepository {
   async getVoiceSessionById(id: string, organizationId?: string): Promise<unknown | null> {
     if (!UUID_RE.test(id)) return null
     let query = this.db.from('voice_sessions').select('*').eq('id', id)
-    query = scopeByOrganizationId(query, organizationId)
+    query = scopeToOrganization(query, organizationId)
     const { data, error } = await query.maybeSingle()
     if (error) throw new Error(`getVoiceSessionById: ${error.message}`)
+    return data ? rowToApi(data) : null
+  }
+
+  async getVoiceSessionByIdSystem(id: string): Promise<unknown | null> {
+    if (!UUID_RE.test(id)) return null
+    const { data, error } = await this.db
+      .from('voice_sessions')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle()
+    if (error) throw new Error(`getVoiceSessionByIdSystem: ${error.message}`)
+    return data ? rowToApi(data) : null
+  }
+
+  async getVoiceSessionByUltravoxCallId(callId: string): Promise<unknown | null> {
+    if (!callId) return null
+    const { data, error } = await this.db
+      .from('voice_sessions')
+      .select('*')
+      .eq('metadata->>ultravoxCallId', callId)
+      .maybeSingle()
+    if (error) throw new Error(`getVoiceSessionByUltravoxCallId: ${error.message}`)
     return data ? rowToApi(data) : null
   }
 
@@ -1258,10 +1540,8 @@ export class SupabaseRepository implements IRepository {
     status?: string
     limit?: number
   }): Promise<unknown[]> {
-    let query = this.db.from('voice_sessions').select('*')
-    if (filters?.organizationId && UUID_RE.test(filters.organizationId)) {
-      query = query.eq('organization_id', filters.organizationId)
-    }
+    const orgId = requireOrganizationId(filters?.organizationId)
+    let query = this.db.from('voice_sessions').select('*').eq('organization_id', orgId)
     if (filters?.persona) query = query.eq('persona', filters.persona)
     if (filters?.status) query = query.eq('status', filters.status)
     const limit = filters?.limit ?? 50
@@ -1298,12 +1578,10 @@ export class SupabaseRepository implements IRepository {
     organizationId?: string
     uploadedDocumentId?: string
   }): Promise<unknown[]> {
-    let query = this.db.from('document_embeddings').select('*')
+    const orgId = requireOrganizationId(filters?.organizationId)
+    let query = this.db.from('document_embeddings').select('*').eq('organization_id', orgId)
     if (filters?.patientId && UUID_RE.test(filters.patientId)) {
       query = query.eq('patient_id', filters.patientId)
-    }
-    if (filters?.organizationId && UUID_RE.test(filters.organizationId)) {
-      query = query.eq('organization_id', filters.organizationId)
     }
     if (filters?.uploadedDocumentId) {
       query = query.eq('uploaded_document_id', filters.uploadedDocumentId)
@@ -1337,12 +1615,10 @@ export class SupabaseRepository implements IRepository {
     sourceSessionId?: string
     limit?: number
   }): Promise<unknown[]> {
-    let query = this.db.from('patient_conversation_memory').select('*')
+    const orgId = requireOrganizationId(filters?.organizationId)
+    let query = this.db.from('patient_conversation_memory').select('*').eq('organization_id', orgId)
     if (filters?.patientId && UUID_RE.test(filters.patientId)) {
       query = query.eq('patient_id', filters.patientId)
-    }
-    if (filters?.organizationId && UUID_RE.test(filters.organizationId)) {
-      query = query.eq('organization_id', filters.organizationId)
     }
     if (filters?.sourceSessionId && UUID_RE.test(filters.sourceSessionId)) {
       query = query.eq('source_session_id', filters.sourceSessionId)

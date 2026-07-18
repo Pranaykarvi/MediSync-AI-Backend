@@ -13,6 +13,14 @@ import type {
   VoiceSessionRecord,
 } from './types'
 
+/**
+ * Structured-turn contract for the server-side LLM turn generator. Appended to
+ * the persona prompt ONLY on this path — the Ultravox call gets the pure
+ * persona prompt, since Ultravox speaks free text and calls selectedTools.
+ */
+const JSON_TURN_FORMAT =
+  '\n\nRESPONSE FORMAT (server turn only): respond in JSON: { "reply": "spoken text", "tools": [{ "name": "toolName", "args": {} }] }. Only use tools listed under TOOLS AVAILABLE.'
+
 export class VoiceAgentRuntime {
   async onTranscriptChunk(
     persona: VoicePersonaConfig,
@@ -72,7 +80,7 @@ export class VoiceAgentRuntime {
     }
 
     const llmTurn = await generatePersonaTurn(
-      persona.systemPrompt + String(session.metadata.memoryContext ?? ''),
+      persona.systemPrompt + JSON_TURN_FORMAT + String(session.metadata.memoryContext ?? ''),
       transcript,
       chunk.text
     )

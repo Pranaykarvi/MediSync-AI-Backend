@@ -53,6 +53,7 @@ export async function persistConversationMemory(
 
   const existing = await repository.listPatientConversationMemory({
     sourceSessionId: session.id,
+    organizationId: session.organizationId,
   })
   if (existing.length > 0) return null
 
@@ -141,7 +142,7 @@ export async function loadMemoryContextForSession(params: {
 }
 
 export async function finalizeVoiceSessionMemory(sessionId: string): Promise<void> {
-  const row = await repository.getVoiceSessionById(sessionId)
+  const row = await repository.getVoiceSessionByIdSystem(sessionId)
   if (!row) return
 
   const r = row as Record<string, unknown>

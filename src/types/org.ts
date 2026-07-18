@@ -10,7 +10,7 @@ export type OrgRole = (typeof ORG_ROLES)[number]
 
 export type OrgMemberStatus = 'invited' | 'active' | 'disabled'
 
-export type DemoRequestStatus = 'pending' | 'approved' | 'rejected'
+export type DemoRequestStatus = 'pending' | 'in_progress' | 'approved' | 'rejected'
 
 export type PlatformActionType =
   | 'demo_request_approved'

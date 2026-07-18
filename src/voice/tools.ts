@@ -2,7 +2,12 @@ import type { VoicePersonaId, VoiceToolName } from './types'
 
 /** Least-privilege tool map — enforced at runtime, not prompt-only. */
 export const PERSONA_ALLOWED_TOOLS: Record<VoicePersonaId, VoiceToolName[]> = {
-  patient_intake: ['submitSymptomIntake', 'createDraftCase', 'searchPatientVault'],
+  patient_intake: [
+    'submitSymptomIntake',
+    'createDraftCase',
+    'searchPatientVault',
+    'updateReceptionQueue',
+  ],
   doctor_dictation: [
     'appendClinicalNoteDraft',
     'triggerPipeline',
@@ -10,13 +15,26 @@ export const PERSONA_ALLOWED_TOOLS: Record<VoicePersonaId, VoiceToolName[]> = {
     'searchPatientVault',
   ],
   appointment_taker: [
+    'lookupPatientByName',
     'checkAvailability',
     'bookAppointment',
     'rescheduleAppointment',
     'sendConfirmation',
+    'sendConfirmationSMS',
+    'cancelAppointment',
     'findAvailableSpecialist',
   ],
-  doctor_line: ['getAssignedPatientSummary', 'consultOnTreatment', 'getMyPatientsSummary'],
+  doctor_line: [
+    'getAssignedPatientSummary',
+    'consultOnTreatment',
+    'getMyPatientsSummary',
+    'getDifferential',
+    'getLabResults',
+    'getActiveAlerts',
+    'getEvidenceSummary',
+    'triggerPipelineReanalysis',
+    'getAgentConsensusDetail',
+  ],
 }
 
 /** Clinical/case endpoints appointment_taker must never reach. */
@@ -30,6 +48,12 @@ export const CLINICAL_TOOL_NAMES: VoiceToolName[] = [
   'getAssignedPatientSummary',
   'consultOnTreatment',
   'getMyPatientsSummary',
+  'getDifferential',
+  'getLabResults',
+  'getActiveAlerts',
+  'getEvidenceSummary',
+  'triggerPipelineReanalysis',
+  'getAgentConsensusDetail',
 ]
 
 export function isToolAllowedForPersona(

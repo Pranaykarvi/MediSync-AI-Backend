@@ -1,8 +1,10 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { asyncHandler } from '../../middleware/errorHandler'
+import { requireRole } from '../../middleware/orgAuth'
 import { validateBody } from '../../middleware/validate'
 import * as patientService from '../../services/patientService'
+import * as healthRecordService from '../../services/healthRecordService'
 import { routeParam } from '../../lib/routeParams'
 
 const router = Router()
@@ -134,6 +136,34 @@ router.put(
     const actorId = req.auth?.userId ?? 'system'
     res.json(
       await patientService.updatePatient(routeParam(req.params.id), req.body, actorId, req.tenantOrgId)
+    )
+  })
+)
+
+router.get(
+  '/:id/health-timeline',
+  requireRole('doctor', 'nurse', 'hospital_admin'),
+  asyncHandler(async (req, res) => {
+    const eventTypes =
+      typeof req.query.eventTypes === 'string' && req.query.eventTypes.length > 0
+        ? (req.query.eventTypes.split(',') as healthRecordService.HealthRecordEventType[])
+        : undefined
+    res.json(
+      await healthRecordService.getPatientTimeline(routeParam(req.params.id), req.tenantOrgId!, {
+        limit: req.query.limit ? Number(req.query.limit) : 50,
+        offset: req.query.offset ? Number(req.query.offset) : 0,
+        eventTypes,
+      })
+    )
+  })
+)
+
+router.get(
+  '/:id/health-summary',
+  requireRole('doctor', 'nurse', 'hospital_admin'),
+  asyncHandler(async (req, res) => {
+    res.json(
+      await healthRecordService.getPatientHealthSummary(routeParam(req.params.id), req.tenantOrgId!)
     )
   })
 )

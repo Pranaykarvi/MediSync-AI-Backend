@@ -20,6 +20,10 @@ SQL files to set up the MediSync AI database on Supabase. Run them **in order** 
 | 9 | `009_pipeline_runs_and_debate.sql` | `pipeline_runs`, debate columns on `agent_conflicts` |
 | 10 | `010_voice_sessions.sql` | `voice_sessions` (Feature 4 voice framework) |
 | 11 | `011_vault_and_memory.sql` | `document_embeddings`, `patient_conversation_memory` (Feature 5 vault + memory) |
+| 12 | `012_specialization.sql` | `specialization` column on `organization_members` |
+| 13 | `013_doctor_line_persona_constraint.sql` | Adds `doctor_line` to the `voice_sessions` persona CHECK — **required** for the Doctor Line voice persona |
+| 14 | `014_tenant_isolation.sql` | `in_progress` demo-request status, `organization_id` on community health visits/referrals, org-scoped analytics RPCs (drops the unscoped cross-tenant variants) — **required** after the tenant-isolation hardening |
+| 15 | `015_health_record_and_reception.sql` | `health_record_events` (longitudinal record), `reception_queue` (live intake dashboard), post-call columns on `voice_sessions` — **required** for the reception dashboard and health timeline |
 
 Every file is **idempotent** — re-running is safe (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, guarded `ALTER`s, `CREATE OR REPLACE FUNCTION`).
 

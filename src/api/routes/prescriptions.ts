@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { asyncHandler } from '../../middleware/errorHandler'
+import { requireRole } from '../../middleware/orgAuth'
 import * as prescriptionService from '../../services/prescriptionService'
 import { routeParam } from '../../lib/routeParams'
 
@@ -32,6 +33,7 @@ router.get(
 
 router.post(
   '/',
+  requireRole('doctor', 'hospital_admin'),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
     const created = await prescriptionService.createPrescription(

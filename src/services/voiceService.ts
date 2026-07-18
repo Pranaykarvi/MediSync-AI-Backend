@@ -69,6 +69,19 @@ export async function createVoiceSession(params: {
 
   const callSession = await ultravoxProvider.createCall(persona, ctx)
 
+  logger.info('Voice session created', {
+    persona: params.persona,
+    voiceProvider: callSession.provider, // must be 'ultravox', never 'browser'
+    callId: callSession.callId,
+  })
+
+  if (env.NODE_ENV === 'development' && callSession.provider !== 'ultravox') {
+    throw new AppError(
+      500,
+      `VOICE_PROVIDER_MISMATCH: Expected ultravox, got ${callSession.provider}`
+    )
+  }
+
   const row = await repository.createVoiceSession({
     ...draft,
     channel: ctx.channel,
@@ -81,11 +94,38 @@ export async function createVoiceSession(params: {
       voiceProvider: callSession.provider,
     },
   })
-  return rowToSession(row as Record<string, unknown>)
+  const created = rowToSession(row as Record<string, unknown>)
+
+  // Intake sessions surface on the reception dashboard from the moment they
+  // are created — the queue row is enriched live by Aarogya's silent tool.
+  if (params.persona === 'patient_intake' && created.organizationId) {
+    repository
+      .upsertReceptionQueueBySession({
+        voiceSessionId: created.id,
+        organizationId: created.organizationId,
+        patientId: created.patientId,
+        status: 'active',
+      })
+      .catch((err) =>
+        logger.warn('Failed to create reception queue row', {
+          sessionId: created.id,
+          err: err instanceof Error ? err.message : String(err),
+        })
+      )
+  }
+
+  return created
 }
 
 export async function getVoiceSession(id: string, organizationId?: string): Promise<VoiceSessionRecord> {
   const row = await repository.getVoiceSessionById(id, organizationId)
+  if (!row) throw new AppError(404, 'Voice session not found')
+  return rowToSession(row as Record<string, unknown>)
+}
+
+/** System-scope loader for webhook / runtime flows keyed by session UUID. */
+async function getVoiceSessionSystem(id: string): Promise<VoiceSessionRecord> {
+  const row = await repository.getVoiceSessionByIdSystem(id)
   if (!row) throw new AppError(404, 'Voice session not found')
   return rowToSession(row as Record<string, unknown>)
 }
@@ -110,7 +150,7 @@ export async function processVoiceTurn(
   chunk: TranscriptChunk,
   ctxOverrides?: Partial<SessionContext>
 ) {
-  const session = await getVoiceSession(sessionId)
+  const session = await getVoiceSessionSystem(sessionId)
   if (session.status !== 'in_progress') {
     throw new AppError(409, 'Voice session is not active')
   }
@@ -182,6 +222,28 @@ async function createEscalationAlert(session: VoiceSessionRecord, reason: string
     triggeredAt: new Date().toISOString(),
     organizationId: session.organizationId,
   })
+
+  if (session.organizationId && session.patientId) {
+    const { createEvent } = await import('./healthRecordService')
+    createEvent({
+      patientId: session.patientId,
+      organizationId: session.organizationId,
+      eventType: 'alert_triggered',
+      summary: `Clinical alert: Voice intake safety escalation (severity: critical, triggered by voice)`,
+      clinicalData: {
+        alertType: 'voice_escalation',
+        severity: 'critical',
+        message: 'Voice intake safety escalation',
+        detail: reason,
+        triggeredBy: 'voice',
+      },
+      caseId: session.caseId,
+      voiceSessionId: session.id,
+      recordedBy: 'system',
+    }).catch((err) =>
+      logger.warn('Health record event failed: alert_triggered', { err: String(err) })
+    )
+  }
 }
 
 export async function confirmDictationDraft(
@@ -251,7 +313,7 @@ export async function processUltravoxTranscript(
   speaker: 'user' | 'assistant' = 'user'
 ) {
   try {
-    const session = await getVoiceSession(sessionId)
+    const session = await getVoiceSessionSystem(sessionId)
     const interrupt = voiceAgentRuntime.checkSafetyInterrupt(
       { text, speaker },
       session.channel
@@ -291,7 +353,7 @@ export async function handleUltravoxCallFailure(
   sessionId: string,
   reason: string
 ): Promise<{ sessionId: string; status: string; message: string; reason: string }> {
-  const row = await repository.getVoiceSessionById(sessionId)
+  const row = await repository.getVoiceSessionByIdSystem(sessionId)
   if (!row) {
     return {
       sessionId,
@@ -325,8 +387,104 @@ export async function handleUltravoxCallFailure(
   }
 }
 
+/**
+ * Ultravox webhook entry point for call lifecycle events. call.ended maps to
+ * a completed session; call.failed (or any error event) maps to abandoned.
+ * Both transitions are audit-logged so orphaned sessions are traceable.
+ */
+export async function handleUltravoxCallEvent(
+  ultravoxCallId: string,
+  eventType: 'call.ended' | 'call.failed',
+  reason?: string
+): Promise<{ sessionId?: string; status: string }> {
+  const row = await repository.getVoiceSessionByUltravoxCallId(ultravoxCallId)
+  if (!row) {
+    logger.warn('Ultravox webhook for unknown call', { ultravoxCallId, eventType })
+    return { status: 'unknown_call' }
+  }
+
+  const session = rowToSession(row as Record<string, unknown>)
+  if (session.status !== 'in_progress') {
+    return { sessionId: session.id, status: session.status }
+  }
+
+  const newStatus = eventType === 'call.ended' ? 'completed' : 'abandoned'
+
+  await repository.updateVoiceSession(session.id, {
+    status: newStatus,
+    endedAt: new Date().toISOString(),
+    escalationReason:
+      eventType === 'call.failed' ? `Ultravox call failure: ${reason ?? 'unknown'}` : undefined,
+    metadata: { ...session.metadata, ultravoxEndEvent: eventType, ultravoxEndReason: reason ?? null },
+  })
+
+  const auditService = await import('./auditService')
+  await auditService.log({
+    actorId: 'system',
+    actionType: newStatus === 'abandoned' ? 'voice_session_abandoned' : 'voice_session_ended',
+    entityType: 'voice_session',
+    entityId: session.id,
+    description: `Ultravox ${eventType}: ${reason ?? 'no reason given'}`,
+    organizationId: session.organizationId,
+  })
+
+  if (newStatus === 'completed') {
+    await finalizeVoiceSessionMemory(session.id)
+  }
+
+  if (newStatus === 'completed' && session.persona === 'patient_intake') {
+    // Fire and forget — post-call summarization + health record + queue close
+    void import('./intakeProcessingService')
+      .then(({ processCompletedIntakeCall }) => processCompletedIntakeCall(session.id))
+      .catch((err) =>
+        logger.error('Intake post-processing failed', {
+          sessionId: session.id,
+          err: err instanceof Error ? err.message : String(err),
+        })
+      )
+  }
+
+  if (newStatus === 'abandoned' && session.persona === 'patient_intake') {
+    repository
+      .updateReceptionQueueBySession(session.id, {
+        status: 'abandoned',
+        callEndedAt: new Date().toISOString(),
+      })
+      .catch(() => undefined)
+  }
+
+  if (newStatus === 'completed' && session.persona === 'doctor_line') {
+    if (session.patientId && session.organizationId) {
+      const startedAtMs = new Date(session.startedAt).getTime()
+      void import('./healthRecordService')
+        .then(({ createEvent }) =>
+          createEvent({
+            patientId: session.patientId!,
+            organizationId: session.organizationId!,
+            eventType: 'doctor_call',
+            summary: 'Doctor voice consultation via Doctor Line',
+            clinicalData: {
+              sessionId: session.id,
+              durationMs: Number.isFinite(startedAtMs) ? Date.now() - startedAtMs : null,
+            },
+            voiceSessionId: session.id,
+            caseId: session.caseId,
+            recordedBy: String(session.metadata.actorId ?? 'doctor_line'),
+          })
+        )
+        .catch((err) =>
+          logger.warn('Health record event failed: doctor_call', {
+            err: err instanceof Error ? err.message : String(err),
+          })
+        )
+    }
+  }
+
+  return { sessionId: session.id, status: newStatus }
+}
+
 export async function completePatientIntake(sessionId: string, actorId = 'voice-intake') {
-  const session = await getVoiceSession(sessionId)
+  const session = await getVoiceSessionSystem(sessionId)
   if (session.persona !== 'patient_intake') {
     throw new AppError(400, 'Not a patient intake session')
   }
@@ -374,5 +532,14 @@ export async function completePatientIntake(sessionId: string, actorId = 'voice-
 
   await finalizeVoiceSessionMemory(sessionId)
 
-  return getVoiceSession(sessionId)
+  void import('./intakeProcessingService')
+    .then(({ processCompletedIntakeCall }) => processCompletedIntakeCall(sessionId))
+    .catch((err) =>
+      logger.error('Intake post-processing failed', {
+        sessionId,
+        err: err instanceof Error ? err.message : String(err),
+      })
+    )
+
+  return getVoiceSessionSystem(sessionId)
 }

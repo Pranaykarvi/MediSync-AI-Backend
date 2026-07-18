@@ -18,6 +18,7 @@ export type AppRoute =
   | '/app/analytics'
   | '/app/audit-log'
   | '/app/research'
+  | '/app/reception'
   | '/app/settings'
   | '/app/settings/organization'
 
@@ -97,7 +98,7 @@ const MATRIX: Record<AppRoute, Record<OrgRole, AccessLevel>> = {
   '/app/analytics': {
     hospital_admin: 'yes',
     doctor: 'limited',
-    nurse: 'no',
+    nurse: 'view',
     front_desk: 'no',
     community_health_worker: 'no',
   },
@@ -113,6 +114,13 @@ const MATRIX: Record<AppRoute, Record<OrgRole, AccessLevel>> = {
     doctor: 'no',
     nurse: 'no',
     front_desk: 'no',
+    community_health_worker: 'no',
+  },
+  '/app/reception': {
+    hospital_admin: 'yes',
+    doctor: 'limited',
+    nurse: 'yes',
+    front_desk: 'yes',
     community_health_worker: 'no',
   },
   '/app/settings': {
@@ -167,6 +175,7 @@ export function apiPathToAppRoute(apiPath: string): AppRoute {
   if (path.startsWith('/telemedicine')) return '/app/telemedicine'
   if (path.startsWith('/operations')) return '/app/operations'
   if (path.startsWith('/community-health')) return '/app/community-health'
+  if (path.startsWith('/reception')) return '/app/reception'
   if (path.startsWith('/analytics')) return '/app/analytics'
   if (path.startsWith('/audit')) return '/app/audit-log'
   if (path.startsWith('/research')) return '/app/research'

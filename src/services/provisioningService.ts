@@ -334,25 +334,53 @@ export async function approveDemoRequest(params: {
     throw new AppError(400, `Demo request is already ${demoRaw.status}`)
   }
 
-  const org = await repository.createOrganization({
-    name: demoRaw.hospitalName,
-    type: 'district_hospital',
-    tier: demoRaw.tierInterest ?? 'urban',
-    subscriptionPlan: 'clinic',
-    isActive: true,
+  // Mark in_progress BEFORE any Clerk / provisioning work so a concurrent
+  // approval attempt fails the pending-status check above instead of
+  // double-provisioning the organization.
+  await repository.updateDemoRequest(params.demoRequestId, {
+    status: 'in_progress',
+    reviewedBy: params.actorClerkId,
+    reviewedAt: new Date().toISOString(),
   })
 
-  const organizationId = String((org as { id: string }).id)
+  let organizationId: string
+  let memberId: string
 
-  const { memberId } = await createInvitedMember({
-    email: demoRaw.contactEmail,
-    name: demoRaw.contactName,
-    role: 'hospital_admin',
-    organizationId,
-    invitedByClerkId: params.actorClerkId,
-    hospitalName: demoRaw.hospitalName,
-  })
+  try {
+    const org = await repository.createOrganization({
+      name: demoRaw.hospitalName,
+      type: 'district_hospital',
+      tier: demoRaw.tierInterest ?? 'urban',
+      subscriptionPlan: 'clinic',
+      isActive: true,
+    })
 
+    organizationId = String((org as { id: string }).id)
+
+    const invited = await createInvitedMember({
+      email: demoRaw.contactEmail,
+      name: demoRaw.contactName,
+      role: 'hospital_admin',
+      organizationId,
+      invitedByClerkId: params.actorClerkId,
+      hospitalName: demoRaw.hospitalName,
+    })
+    memberId = invited.memberId
+  } catch (err) {
+    // Reset so the request can be retried after the failure is addressed.
+    // (createInvitedMember already rolls back any Clerk user it created.)
+    try {
+      await repository.updateDemoRequest(params.demoRequestId, { status: 'pending' })
+    } catch (resetErr) {
+      logger.error('Failed to reset demo request to pending after provisioning failure', {
+        demoRequestId: params.demoRequestId,
+        error: resetErr instanceof Error ? resetErr.message : String(resetErr),
+      })
+    }
+    throw err
+  }
+
+  // Only after full success does the request become approved.
   await repository.updateDemoRequest(params.demoRequestId, {
     status: 'approved',
     reviewedBy: params.actorClerkId,

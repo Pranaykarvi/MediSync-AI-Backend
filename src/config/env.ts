@@ -52,6 +52,10 @@ const envSchema = z.object({
   TEMP_PASSWORD_EXPIRY_DAYS: z.coerce.number().default(7),
 
   ULTRAVOX_API_KEY: z.string().optional(),
+  ULTRAVOX_VOICE_PATIENT_INTAKE: z.string().optional(),
+  ULTRAVOX_VOICE_DOCTOR_DICTATION: z.string().optional(),
+  ULTRAVOX_VOICE_APPOINTMENT_TAKER: z.string().optional(),
+  ULTRAVOX_VOICE_DOCTOR_LINE: z.string().optional(),
 
   DEIDENTIFY_SALT: z.string().default('medisync-dev-salt'),
 })

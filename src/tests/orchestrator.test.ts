@@ -91,6 +91,7 @@ import { runPipeline } from '../agents/orchestrator'
 const MOCK_CASE = {
   id: 'CASE-001',
   patientId: 'PAT-001',
+  organizationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
   chiefComplaint: 'Fever and cough',
   clinicalNotes: 'Patient presents with 3-day history of fever.',
   language: 'en-IN',

@@ -1,5 +1,6 @@
 import { openai, isOpenAIConfigured, MODELS } from '../config/openai'
 import { logger } from '../lib/logger'
+import { withResilience } from '../lib/withResilience'
 import type { AgentId } from '../types/agent'
 import type { AgentResult } from './types'
 
@@ -10,23 +11,33 @@ export async function callLLMJson(
   if (!isOpenAIConfigured || !openai) {
     return null
   }
+  const client = openai
+
+  const response = await withResilience(
+    () =>
+      client.chat.completions.create({
+        model: MODELS.chat,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        response_format: { type: 'json_object' },
+        temperature: 0.2,
+      }),
+    { timeoutMs: 30_000, retries: 2, circuitKey: 'openai', fallback: null }
+  )
+
+  if (!response) {
+    logger.warn('OpenAI call failed, using rule-based fallback')
+    return null
+  }
 
   try {
-    const response = await openai.chat.completions.create({
-      model: MODELS.chat,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.2,
-    })
-
     const content = response.choices[0]?.message?.content
     if (!content) return null
     return JSON.parse(content) as Record<string, unknown>
   } catch (error) {
-    logger.warn('OpenAI call failed, using rule-based fallback', {
+    logger.warn('OpenAI response parse failed, using rule-based fallback', {
       error: error instanceof Error ? error.message : String(error),
     })
     return null

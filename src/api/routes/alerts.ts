@@ -10,6 +10,7 @@ const router = Router()
 
 const statusSchema = z.object({
   status: z.enum(['reviewed', 'escalated', 'dismissed', 'active']),
+  note: z.string().max(500).optional(),
 })
 
 router.get(
@@ -51,7 +52,8 @@ router.put(
         routeParam(req.params.id),
         req.body.status as AlertStatus,
         actorId,
-        req.tenantOrgId
+        req.tenantOrgId,
+        typeof req.body.note === 'string' ? req.body.note : undefined
       )
     )
   })
@@ -67,7 +69,8 @@ router.patch(
         routeParam(req.params.id),
         req.body.status as AlertStatus,
         actorId,
-        req.tenantOrgId
+        req.tenantOrgId,
+        typeof req.body.note === 'string' ? req.body.note : undefined
       )
     )
   })

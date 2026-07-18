@@ -1,4 +1,7 @@
 import { repository, type CaseFilters } from '../db/repository'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
+import * as healthRecordService from './healthRecordService'
+import { logger as rootLogger } from '../lib/logger'
 import { runPipeline } from '../agents/orchestrator'
 import * as auditService from './auditService'
 import type { Case, CaseListItem, OverrideReasonCode, Vitals } from '../types/case'
@@ -80,6 +83,7 @@ function normalizeWizardMedications(input: unknown): string[] {
 }
 
 export async function listCases(filters?: CaseFilters): Promise<CaseListItem[]> {
+  requireOrganizationId(filters?.organizationId)
   const items = await repository.listCaseListItems(filters)
   return items.filter(isCaseListItem)
 }
@@ -115,6 +119,7 @@ function normalizeCase(
 }
 
 export async function getCase(id: string, organizationId?: string): Promise<Case> {
+  requireOrganizationId(organizationId)
   const found = await repository.getCaseById(id, organizationId)
   if (!isCase(found)) {
     throw new AppError(404, 'Case not found')
@@ -138,10 +143,8 @@ export async function createCase(
   },
   actorId = 'system'
 ): Promise<Case> {
-  const { organizationId, ...casePayload } = payload
-  if (!organizationId) {
-    throw new AppError(403, 'Organization context required to create a case')
-  }
+  const { organizationId: rawOrganizationId, ...casePayload } = payload
+  const organizationId = requireOrganizationId(rawOrganizationId)
 
   const abhaId =
     casePayload.patientAbhaId ||
@@ -262,7 +265,26 @@ export async function createCase(
     entityType: 'case',
     entityId: created.id,
     description: 'Case created',
+    organizationId,
   })
+
+  healthRecordService
+    .createEvent({
+      patientId: created.patientId,
+      organizationId,
+      eventType: 'case_opened',
+      summary: `New case opened: ${created.chiefComplaint}`,
+      clinicalData: {
+        chiefComplaint: created.chiefComplaint,
+        department: created.department,
+        triageLevel: created.triageLevel,
+        assignedDoctor: created.assignedDoctorName,
+        symptoms: casePayload.symptoms ?? [],
+      },
+      caseId: created.id,
+      recordedBy: actorId,
+    })
+    .catch((err) => rootLogger.warn('Health record event failed: case_opened', { err: String(err) }))
 
   return created
 }
@@ -273,6 +295,7 @@ export async function updateCase(
   actorId = 'system',
   organizationId?: string
 ): Promise<Case> {
+  requireOrganizationId(organizationId)
   const payload: Record<string, unknown> = { ...updates }
   // DB column is `documents`; API field is `uploadedDocuments`
   if ('uploadedDocuments' in payload) {
@@ -289,8 +312,31 @@ export async function updateCase(
     entityType: 'case',
     entityId: id,
     description: 'Case updated',
+    organizationId,
   })
-  return normalizeCase(updated as Case & { documents?: Case['uploadedDocuments'] })
+
+  const normalized = normalizeCase(updated as Case & { documents?: Case['uploadedDocuments'] })
+
+  if (updates.status === 'closed' && organizationId) {
+    const closedUpdates = updates as Partial<Case> & { finalDiagnosis?: string; finalIcdCode?: string; outcome?: string }
+    healthRecordService
+      .createEvent({
+        patientId: normalized.patientId,
+        organizationId,
+        eventType: 'case_closed',
+        summary: `Case closed. Final diagnosis: ${closedUpdates.finalDiagnosis ?? 'not recorded'}. Outcome: ${closedUpdates.outcome ?? 'not recorded'}`,
+        clinicalData: {
+          finalDiagnosis: closedUpdates.finalDiagnosis,
+          finalIcdCode: closedUpdates.finalIcdCode,
+          outcome: closedUpdates.outcome,
+        },
+        caseId: id,
+        recordedBy: actorId,
+      })
+      .catch((err) => rootLogger.warn('Health record event failed: case_closed', { err: String(err) }))
+  }
+
+  return normalized
 }
 
 export async function triggerPipeline(
@@ -323,6 +369,7 @@ export async function triggerPipeline(
     entityType: 'case',
     entityId: caseId,
     description: jobId,
+    organizationId,
   })
 
   void runPipeline(caseId, organizationId)
@@ -366,6 +413,7 @@ export async function retriggerAgent(
     entityId: caseId,
     description: agentId,
     metadata: { agentId },
+    organizationId,
   })
   void runPipeline(caseId, organizationId)
 }
@@ -415,7 +463,37 @@ export async function updateDiagnosisDecision(
     entityId: caseId,
     description: `${decision} diagnosis ${dxId}`,
     metadata: { overrideReasonCode, overrideReasonNote },
+    organizationId,
   })
+
+  if ((decision === 'accepted' || decision === 'modified') && organizationId) {
+    const candidate = differential.find((dx) => dx.id === dxId)
+    if (candidate) {
+      healthRecordService
+        .createEvent({
+          patientId: caseData.patientId,
+          organizationId,
+          eventType: 'diagnosis_accepted',
+          summary: `Doctor ${decision} diagnosis: ${candidate.modifiedDiagnosis ?? candidate.diagnosisName} (${candidate.icdCode || 'no ICD'}) with ${Math.round(Number(candidate.confidence ?? 0) * 100)}% AI confidence`,
+          clinicalData: {
+            diagnosisName: candidate.diagnosisName,
+            modifiedDiagnosis: candidate.modifiedDiagnosis,
+            icdCode: candidate.icdCode,
+            confidence: candidate.confidence,
+            agentAgreementScore: candidate.agentAgreementScore,
+            rank: candidate.rank,
+            doctorDecision: decision,
+            doctorNote,
+          },
+          caseId,
+          recordedBy: actorId,
+        })
+        .catch((err) =>
+          rootLogger.warn('Health record event failed: diagnosis_accepted', { err: String(err) })
+        )
+    }
+  }
+
   return differential
 }
 
@@ -445,6 +523,34 @@ export async function addCaseVitals(
     actorId,
     organizationId
   )
+
+  if (organizationId) {
+    const v = entry as Record<string, unknown>
+    healthRecordService
+      .createEvent({
+        patientId: caseData.patientId,
+        organizationId,
+        eventType: 'vitals_recorded',
+        summary: `Vitals recorded: BP ${v.bpSystolic ?? '—'}/${v.bpDiastolic ?? '—'}, HR ${v.heartRate ?? '—'}, Temp ${v.temperatureCelsius ?? '—'}°C, SpO2 ${v.spo2 ?? '—'}%`,
+        clinicalData: {
+          bpSystolic: v.bpSystolic,
+          bpDiastolic: v.bpDiastolic,
+          heartRate: v.heartRate,
+          respiratoryRate: v.respiratoryRate,
+          temperatureCelsius: v.temperatureCelsius,
+          spo2: v.spo2,
+          weightKg: v.weightKg,
+          heightCm: v.heightCm,
+          bmi: v.bmi,
+        },
+        caseId,
+        recordedBy: actorId,
+      })
+      .catch((err) =>
+        rootLogger.warn('Health record event failed: vitals_recorded', { err: String(err) })
+      )
+  }
+
   return entry
 }
 
@@ -466,6 +572,38 @@ export async function addCaseLabs(
     ...(typeof lab === 'object' && lab !== null ? lab : {}),
   }))
   await updateCase(caseId, { labResults: [...(caseData.labResults ?? []), ...entries as never[]] }, actorId, organizationId)
+
+  if (organizationId && entries.length > 0) {
+    const rows = entries as Array<Record<string, unknown>>
+    const labName = (l: Record<string, unknown>) => String(l.name ?? l.testName ?? 'test')
+    healthRecordService
+      .createEvent({
+        patientId: caseData.patientId,
+        organizationId,
+        eventType: 'lab_result_added',
+        summary: `${rows.length} lab result${rows.length > 1 ? 's' : ''} added: ${rows
+          .slice(0, 6)
+          .map((l) => `${labName(l)} ${l.value ?? ''} ${l.unit ?? ''}`.trim())
+          .join(', ')}`,
+        clinicalData: {
+          results: rows.map((l) => ({
+            testName: labName(l),
+            value: l.value,
+            unit: l.unit,
+            status: l.status,
+            panel: l.panel,
+          })),
+          abnormalCount: rows.filter((l) => l.status && l.status !== 'normal').length,
+          criticalCount: rows.filter((l) => l.status === 'critical').length,
+        },
+        caseId,
+        recordedBy: actorId,
+      })
+      .catch((err) =>
+        rootLogger.warn('Health record event failed: lab_result_added', { err: String(err) })
+      )
+  }
+
   return entries
 }
 
@@ -493,6 +631,27 @@ export async function addCaseNote(
     updatedAt: new Date().toISOString(),
   }
   await updateCase(caseId, { notes: [...(caseData.notes ?? []), note] }, actorId, organizationId)
+
+  if (organizationId) {
+    healthRecordService
+      .createEvent({
+        patientId: caseData.patientId,
+        organizationId,
+        eventType: 'clinical_note_added',
+        summary: `Clinical note added by ${authorName}: ${content.slice(0, 100)}${content.length > 100 ? '...' : ''}`,
+        clinicalData: {
+          authorName,
+          contentLength: content.length,
+          language: caseData.language ?? 'en-IN',
+        },
+        caseId,
+        recordedBy: actorId,
+      })
+      .catch((err) =>
+        rootLogger.warn('Health record event failed: clinical_note_added', { err: String(err) })
+      )
+  }
+
   return note
 }
 
@@ -621,7 +780,30 @@ export async function addCaseDocument(
     entityType: 'case',
     entityId: caseId,
     description: `${file.originalname} (ocr=${ocr.status}, chunks=${indexedChunks})`,
+    organizationId,
   })
+
+  if (organizationId) {
+    healthRecordService
+      .createEvent({
+        patientId: caseData.patientId,
+        organizationId,
+        eventType: 'document_uploaded',
+        summary: `Document uploaded and processed: ${file.originalname} (${fileType})`,
+        clinicalData: {
+          fileName: file.originalname,
+          fileType,
+          ocrTextLength: ocr.text.length,
+          hasOcrText: ocr.text.trim().length > 0,
+          indexedChunks,
+        },
+        caseId,
+        recordedBy: actorId,
+      })
+      .catch((err) =>
+        rootLogger.warn('Health record event failed: document_uploaded', { err: String(err) })
+      )
+  }
 
   return { ...doc, indexedChunks }
 }
@@ -768,6 +950,7 @@ export async function assignDoctor(
   actorId: string,
   organizationId?: string
 ): Promise<{ assignedDoctorId: string; assignedDoctorName: string }> {
+  requireOrganizationId(organizationId)
   const memberRaw = await repository.getOrganizationMemberByClerkId(assignedDoctorId)
   const member = memberRaw as Record<string, unknown> | null
   if (
@@ -789,10 +972,11 @@ export async function assignDoctor(
 
   await auditService.log({
     actorId,
-    actionType: 'case_updated',
+    actionType: 'doctor_assigned',
     entityType: 'case',
     entityId: caseId,
-    description: `Doctor assigned: ${doctorName} (${assignedDoctorId})`,
+    description: `Assigned case to ${doctorName} (${assignedDoctorId})`,
+    organizationId,
   })
 
   return { assignedDoctorId, assignedDoctorName: doctorName }

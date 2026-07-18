@@ -1,8 +1,11 @@
 import { Router } from 'express'
 import { asyncHandler } from '../../middleware/errorHandler'
+import { requireRole } from '../../middleware/orgAuth'
 import * as analyticsService from '../../services/analyticsService'
 
 const router = Router()
+
+router.use(requireRole('doctor', 'hospital_admin', 'nurse'))
 
 router.get(
   '/summary',

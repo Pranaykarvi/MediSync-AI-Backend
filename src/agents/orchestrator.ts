@@ -15,7 +15,6 @@ import type {
 import type { Patient } from '../types/patient'
 import type { Alert } from '../types/alert'
 import type { AgentContext, AgentResult, VitalsData } from './types'
-import { AGENT_WEIGHTS } from './types'
 import * as auditService from '../services/auditService'
 import {
   createBlackboard,
@@ -26,7 +25,7 @@ import {
 } from './blackboard'
 import { applyUnresolvedConflictPenalty, detectConflicts } from './conflicts'
 import { runDebatesForConflicts } from './debateCoordinator'
-import { runRegistryPipeline } from './registry'
+import { agentRegistry, runRegistryPipeline } from './registry'
 
 export const ORCHESTRATOR_VERSION = 'v2-debate'
 
@@ -55,11 +54,11 @@ function latestVitals(vitals: Vitals[]): VitalsData | null {
 }
 
 async function buildContext(caseData: Case): Promise<AgentContext> {
-  const orgId = String((caseData as Case & { organizationId?: string }).organizationId ?? '')
-  const patientRaw = await repository.getPatientById(
-    caseData.patientId,
-    orgId || undefined
+  const { requireOrganizationId } = await import('../lib/requireOrganizationId')
+  const orgId = requireOrganizationId(
+    (caseData as Case & { organizationId?: string }).organizationId
   )
+  const patientRaw = await repository.getPatientById(caseData.patientId, orgId)
   const patient = isPatient(patientRaw) ? patientRaw : null
   const allCases = (
     await repository.listCases({ organizationId: orgId })
@@ -113,10 +112,11 @@ function resultToOutput(result: AgentResult): AgentOutput {
   }
 }
 
-function buildConsensusDifferential(
+export function buildConsensusDifferential(
   hypothesis: AgentResult,
   results: Map<AgentId, AgentResult>,
-  conflicts: CaseConflict[]
+  conflicts: CaseConflict[],
+  registry: typeof agentRegistry = agentRegistry
 ): DiagnosisCandidate[] {
   const hypotheses =
     (hypothesis.rawOutput.hypotheses as Array<{
@@ -126,18 +126,45 @@ function buildConsensusDifferential(
       confidence: number
     }>) ?? []
 
-  const agentScores: Record<string, number> = {}
-  for (const agentId of Object.keys(AGENT_WEIGHTS)) {
-    if (agentId === 'hypothesis') continue
-    agentScores[agentId] = results.get(agentId as AgentId)?.confidence ?? 50
+  // Weights come from the registry — never a hardcoded agent list — so any
+  // newly registered agent contributes to consensus automatically. Only
+  // agents that completed successfully participate; their registered weights
+  // are normalized to sum to 1.0 so partial runs still score validly.
+  const completedIds = new Set<AgentId>(
+    Array.from(results.entries())
+      .filter(([, r]) => r.status === 'complete')
+      .map(([id]) => id)
+  )
+  if (hypothesis.status === 'complete') completedIds.add('hypothesis')
+
+  const weightMap = new Map<AgentId, number>()
+  let totalWeight = 0
+  for (const [agentId, registration] of Object.entries(registry) as Array<
+    [AgentId, (typeof registry)[AgentId]]
+  >) {
+    if (completedIds.has(agentId)) {
+      weightMap.set(agentId, registration.consensusWeight)
+      totalWeight += registration.consensusWeight
+    }
+  }
+  if (totalWeight > 0) {
+    for (const [agentId, weight] of weightMap.entries()) {
+      weightMap.set(agentId, weight / totalWeight)
+    }
   }
 
-  const agentWeights: Record<string, number> = { ...AGENT_WEIGHTS }
+  const agentScores: Record<string, number> = {}
+  for (const agentId of weightMap.keys()) {
+    if (agentId === 'hypothesis') continue
+    agentScores[agentId] = results.get(agentId)?.confidence ?? 50
+  }
+
+  const agentWeights: Record<string, number> = Object.fromEntries(weightMap)
   const conflictPenalty = applyUnresolvedConflictPenalty(conflicts)
 
   return hypotheses.slice(0, 5).map((h, index) => {
-    let weighted = h.confidence * AGENT_WEIGHTS.hypothesis
-    for (const [agentId, weight] of Object.entries(AGENT_WEIGHTS)) {
+    let weighted = h.confidence * (weightMap.get('hypothesis') ?? 0)
+    for (const [agentId, weight] of weightMap.entries()) {
       if (agentId === 'hypothesis') continue
       weighted += (agentScores[agentId] ?? 50) * weight
     }
@@ -208,6 +235,7 @@ async function generateAlerts(
   results: Map<AgentId, AgentResult>,
   riskScores: RiskScores
 ): Promise<void> {
+  const organizationId = (caseData as Case & { organizationId?: string }).organizationId
   const alerts: Partial<Alert>[] = []
   const vitals = caseData.vitals ?? []
   const latest = vitals[vitals.length - 1]
@@ -268,8 +296,30 @@ async function generateAlerts(
     await repository.createAlert({
       status: 'active',
       triggeredAt: new Date().toISOString(),
+      organizationId,
       ...partial,
     })
+
+    if (organizationId && partial.patientId) {
+      const { createEvent } = await import('../services/healthRecordService')
+      createEvent({
+        patientId: partial.patientId,
+        organizationId,
+        eventType: 'alert_triggered',
+        summary: `Clinical alert: ${partial.message} (severity: ${partial.severity}, triggered by ${partial.triggeredBy})`,
+        clinicalData: {
+          alertType: partial.type,
+          severity: partial.severity,
+          message: partial.message,
+          detail: partial.detail,
+          triggeredBy: partial.triggeredBy,
+        },
+        caseId: partial.caseId,
+        recordedBy: 'system',
+      }).catch((err) =>
+        logger.warn('Health record event failed: alert_triggered', { err: String(err) })
+      )
+    }
   }
 }
 
@@ -408,6 +458,9 @@ export async function runPipeline(caseId: string, organizationId?: string): Prom
       entityType: 'case',
       entityId: caseId,
       description: 'Multi-agent pipeline completed successfully',
+      organizationId:
+        organizationId ??
+        (caseRaw as Case & { organizationId?: string }).organizationId,
     })
 
     logger.info('Pipeline completed', {

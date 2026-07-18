@@ -32,15 +32,15 @@ router.put(
 
 router.get(
   '/org',
-  asyncHandler(async (_req, res) => {
-    res.json(await userService.getOrgMembers())
+  asyncHandler(async (req, res) => {
+    res.json(await userService.getOrgMembers(req.tenantOrgId))
   })
 )
 
 router.get(
   '/',
-  asyncHandler(async (_req, res) => {
-    res.json(await userService.listUsers())
+  asyncHandler(async (req, res) => {
+    res.json(await userService.listUsers(req.tenantOrgId))
   })
 )
 

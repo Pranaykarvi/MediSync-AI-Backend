@@ -31,7 +31,7 @@ describe('vault org+patient scoping', () => {
     vi.clearAllMocks()
     mockGetPatientById.mockResolvedValue({
       id: 'patient-a',
-      organizationId: 'org-a',
+      organizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     })
     mockListDocumentEmbeddings.mockResolvedValue([
       {
@@ -47,10 +47,10 @@ describe('vault org+patient scoping', () => {
 
   it('returns nothing when caller organization does not match vault organization', async () => {
     const results = await searchPatientVault({
-      organizationId: 'org-a',
+      organizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       patientId: 'patient-a',
       query: 'glucose',
-      callerOrganizationId: 'org-b',
+      callerOrganizationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     })
     expect(results).toEqual([])
     expect(mockGetPatientById).not.toHaveBeenCalled()
@@ -59,18 +59,18 @@ describe('vault org+patient scoping', () => {
   it('rejects patients outside the caller organization', async () => {
     mockGetPatientById.mockResolvedValue({
       id: 'patient-b',
-      organizationId: 'org-b',
+      organizationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     })
 
     await expect(
-      assertPatientInOrganization('patient-b', 'org-a')
+      assertPatientInOrganization('patient-b', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
     ).rejects.toThrow(/does not belong/)
   })
 
   it('does not return Patient A vault data when queried as Patient B', async () => {
     mockGetPatientById.mockResolvedValue({
       id: 'patient-b',
-      organizationId: 'org-a',
+      organizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     })
     mockListDocumentEmbeddings.mockImplementation(async (filters?: { patientId?: string }) => {
       if (filters?.patientId !== 'patient-a') return []
@@ -86,10 +86,10 @@ describe('vault org+patient scoping', () => {
     })
 
     const results = await searchPatientVault({
-      organizationId: 'org-a',
+      organizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       patientId: 'patient-b',
       query: 'confidential',
-      callerOrganizationId: 'org-a',
+      callerOrganizationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     })
 
     expect(results).toEqual([])

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { withResilience } from './withResilience'
 import { env } from '../config/env'
 import { logger } from './logger'
 
@@ -77,14 +78,18 @@ export async function fetchOutbreakData(
   }
 
   try {
-    const response = await axios.get<{ alerts?: OutbreakAlert[] }>(
-      `${env.IDSP_API_URL}/outbreaks`,
-      {
-        params: { state, district },
-        headers: { Authorization: `Bearer ${env.IDSP_API_KEY}` },
-        timeout: 10_000,
-      }
+    const response = await withResilience(
+      () =>
+        axios.get<{ alerts?: OutbreakAlert[] }>(`${env.IDSP_API_URL}/outbreaks`, {
+          params: { state, district },
+          headers: { Authorization: `Bearer ${env.IDSP_API_KEY}` },
+          timeout: 10_000,
+        }),
+      { timeoutMs: 10_000, retries: 2, circuitKey: 'idsp', fallback: null }
     )
+    if (!response) {
+      return buildFallbackOutbreaks(state, district)
+    }
     const alerts = response.data.alerts ?? []
     return alerts.length > 0 ? alerts : buildFallbackOutbreaks(state, district)
   } catch (error) {

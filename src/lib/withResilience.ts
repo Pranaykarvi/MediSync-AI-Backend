@@ -13,7 +13,7 @@ interface CircuitState {
   lastFailureAt: number
 }
 
-const CIRCUIT_THRESHOLD = 3
+const CIRCUIT_THRESHOLD = 5
 const CIRCUIT_RESET_MS = 60_000
 
 /** Process-level circuit-breaker state. Resets on server restart. */
@@ -51,7 +51,7 @@ export async function withResilience<T>(
   fn: () => Promise<T>,
   options: ResilienceOptions<T>
 ): Promise<T> {
-  const { timeoutMs = 10_000, retries = 1, fallback, circuitKey } = options
+  const { timeoutMs = 10_000, retries = 2, fallback, circuitKey } = options
 
   if (circuitKey && circuit.isOpen(circuitKey)) {
     logger.warn('withResilience: circuit open, returning fallback', { circuitKey })
@@ -83,4 +83,43 @@ export async function withResilience<T>(
     error: lastError instanceof Error ? lastError.message : String(lastError),
   })
   return fallback
+}
+
+/**
+ * Same timeout / retry / circuit-breaker semantics as withResilience, but
+ * PROPAGATES the final error instead of swallowing it into a fallback value.
+ * Use for calls where silent degradation is unacceptable (e.g. Ultravox call
+ * creation must never silently fall back to browser STT).
+ */
+export async function withResilienceOrThrow<T>(
+  fn: () => Promise<T>,
+  options: { timeoutMs?: number; retries?: number; circuitKey?: string } = {}
+): Promise<T> {
+  const { timeoutMs = 10_000, retries = 2, circuitKey } = options
+
+  if (circuitKey && circuit.isOpen(circuitKey)) {
+    throw new Error(`CIRCUIT_OPEN: ${circuitKey} is temporarily unavailable`)
+  }
+
+  let lastError: unknown
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const result = await Promise.race([
+        fn(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout after ${timeoutMs}ms`)), timeoutMs)
+        ),
+      ])
+      if (circuitKey) circuit.recordSuccess(circuitKey)
+      return result
+    } catch (error) {
+      lastError = error
+      if (circuitKey) circuit.recordFailure(circuitKey)
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 200 * 2 ** attempt))
+      }
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError))
 }

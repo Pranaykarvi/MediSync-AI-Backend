@@ -6,6 +6,7 @@ const mockUpdateVoiceSession = vi.fn()
 vi.mock('../db/repository', () => ({
   repository: {
     getVoiceSessionById: (...args: unknown[]) => mockGetVoiceSessionById(...args),
+    getVoiceSessionByIdSystem: (...args: unknown[]) => mockGetVoiceSessionById(...args),
     updateVoiceSession: (...args: unknown[]) => mockUpdateVoiceSession(...args),
   },
 }))

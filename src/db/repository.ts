@@ -39,6 +39,7 @@ export interface AuditFilters {
   actionType?: string
   entityId?: string
   entityType?: string
+  organizationId?: string
   limit?: number
   offset?: number
 }
@@ -54,6 +55,7 @@ export interface AuditEntryInput {
   details?: string | string[]
   description?: string | string[]
   metadata?: Record<string, unknown>
+  organizationId?: string
 }
 
 export interface PipelineJob {
@@ -125,13 +127,25 @@ export interface IRepository {
   updateTelemedicineSession(id: string, data: Record<string, unknown>, organizationId?: string): Promise<unknown | null>
 
   // Operations
-  listBeds(): Promise<unknown[]>
-  updateBed(id: string, data: Record<string, unknown>): Promise<unknown | null>
-  listOtSchedule(): Promise<unknown[]>
+  listBeds(organizationId?: string): Promise<unknown[]>
+  updateBed(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null>
+  listOtSchedule(organizationId?: string): Promise<unknown[]>
   createOtBooking(data: Record<string, unknown>): Promise<unknown>
-  updateOtBooking(id: string, data: Record<string, unknown>): Promise<unknown | null>
-  listPharmacyInventory(): Promise<unknown[]>
-  updatePharmacyStock(id: string, data: Record<string, unknown>): Promise<unknown | null>
+  updateOtBooking(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null>
+  listPharmacyInventory(organizationId?: string): Promise<unknown[]>
+  updatePharmacyStock(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null>
 
   // Analytics
   getAnalytics(organizationId?: string): Promise<AnalyticsData>
@@ -152,6 +166,11 @@ export interface IRepository {
   // Community health
   getCommunityHealth(organizationId?: string): Promise<CommunityHealthData>
   createCommunityVisit(data: Record<string, unknown>): Promise<unknown>
+  updateCommunityVisit(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null>
   createCommunityReferral(data: Record<string, unknown>): Promise<unknown>
   updateCommunityHealthReferral(
     id: string,
@@ -170,6 +189,15 @@ export interface IRepository {
   createVoiceSession(data: Record<string, unknown>): Promise<unknown>
   updateVoiceSession(id: string, data: Record<string, unknown>): Promise<unknown | null>
   getVoiceSessionById(id: string, organizationId?: string): Promise<unknown | null>
+  /**
+   * System-scope lookup for webhook / safety-pipeline flows where the org is
+   * derived FROM the session row itself. The session UUID acts as the
+   * capability. Never expose via an authenticated org route — use
+   * getVoiceSessionById(id, organizationId) there.
+   */
+  getVoiceSessionByIdSystem(id: string): Promise<unknown | null>
+  /** System-scope lookup by the Ultravox call ID stored in session metadata (webhooks). */
+  getVoiceSessionByUltravoxCallId(callId: string): Promise<unknown | null>
   getVoiceSessionByToken(token: string): Promise<unknown | null>
   listVoiceSessions(filters?: {
     organizationId?: string
@@ -210,6 +238,37 @@ export interface IRepository {
   getOrganizationMemberById(id: string): Promise<unknown | null>
   listOrganizationMembers(organizationId: string): Promise<unknown[]>
   updateOrganizationMember(id: string, data: Record<string, unknown>): Promise<unknown | null>
+
+  // Health record (longitudinal patient timeline)
+  createHealthRecordEvent(data: Record<string, unknown>): Promise<Record<string, unknown>>
+  markHealthRecordEventIndexed(id: string): Promise<void>
+  listHealthRecordEvents(filters: {
+    patientId: string
+    organizationId?: string
+    eventTypes?: string[]
+    limit?: number
+    offset?: number
+  }): Promise<unknown[]>
+
+  // Reception queue (live intake dashboard)
+  upsertReceptionQueueBySession(data: Record<string, unknown>): Promise<unknown>
+  updateReceptionQueueBySession(
+    voiceSessionId: string,
+    data: Record<string, unknown>
+  ): Promise<unknown | null>
+  updateReceptionQueueById(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null>
+  listReceptionQueue(filters: {
+    organizationId?: string
+    statuses?: string[]
+    date?: string
+    limit?: number
+    offset?: number
+  }): Promise<unknown[]>
+  getReceptionQueueById(id: string, organizationId?: string): Promise<unknown | null>
 
   writePlatformAudit(entry: {
     actorClerkId: string

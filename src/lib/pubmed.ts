@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { withResilience } from './withResilience'
 import { env } from '../config/env'
 import { logger } from './logger'
 
@@ -159,10 +160,17 @@ export async function searchPubMed(
       searchParams.api_key = env.PUBMED_API_KEY
     }
 
-    const searchResponse = await axios.get<{ esearchresult?: { idlist?: string[] } }>(
-      `${baseUrl}/esearch.fcgi`,
-      { params: searchParams, timeout: 10_000 }
+    const searchResponse = await withResilience(
+      () =>
+        axios.get<{ esearchresult?: { idlist?: string[] } }>(`${baseUrl}/esearch.fcgi`, {
+          params: searchParams,
+          timeout: 10_000,
+        }),
+      { timeoutMs: 10_000, retries: 2, circuitKey: 'pubmed', fallback: null }
     )
+    if (!searchResponse) {
+      return getFallbackPapers(query, maxResults)
+    }
 
     const idList = searchResponse.data.esearchresult?.idlist ?? []
     if (idList.length === 0) {
@@ -178,10 +186,17 @@ export async function searchPubMed(
       fetchParams.api_key = env.PUBMED_API_KEY
     }
 
-    const fetchResponse = await axios.get<string>(`${baseUrl}/efetch.fcgi`, {
-      params: fetchParams,
-      timeout: 10_000,
-    })
+    const fetchResponse = await withResilience(
+      () =>
+        axios.get<string>(`${baseUrl}/efetch.fcgi`, {
+          params: fetchParams,
+          timeout: 10_000,
+        }),
+      { timeoutMs: 10_000, retries: 2, circuitKey: 'pubmed', fallback: null }
+    )
+    if (!fetchResponse) {
+      return getFallbackPapers(query, maxResults)
+    }
 
     const papers = parsePubMedXml(fetchResponse.data, idList)
     return papers.length > 0 ? papers : getFallbackPapers(query, maxResults)

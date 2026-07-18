@@ -1,4 +1,6 @@
 import { getPineconeIndex, isPineconeConfigured } from '../config/pinecone'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
+import { withResilience } from '../lib/withResilience'
 import { embedTexts, getEmbeddingModelName } from './embeddingService'
 import { chunkText } from '../lib/textChunker'
 import { repository } from '../db/repository'
@@ -61,6 +63,7 @@ export async function indexDocument(params: {
   fileType: string
   ocrText: string
 }): Promise<{ chunkCount: number; status: 'indexed' | 'failed' }> {
+  requireOrganizationId(params.organizationId)
   const chunks = chunkText(params.ocrText)
   if (chunks.length === 0) {
     return { chunkCount: 0, status: 'failed' }
@@ -92,12 +95,16 @@ export async function indexDocument(params: {
   })
 
   if (index && isPineconeConfigured) {
-    try {
-      await index.namespace(namespace).upsert(records)
-    } catch (err) {
+    const upserted = await withResilience(
+      async () => {
+        await index.namespace(namespace).upsert(records)
+        return true
+      },
+      { timeoutMs: 10_000, retries: 2, circuitKey: 'pinecone', fallback: false }
+    )
+    if (!upserted) {
       logger.warn('Pinecone upsert failed — continuing with DB embeddings', {
         documentId: params.documentId,
-        error: err instanceof Error ? err.message : String(err),
       })
     }
   } else {
@@ -133,10 +140,48 @@ export async function indexDocument(params: {
   return { chunkCount: chunks.length, status: 'indexed' }
 }
 
+/**
+ * Generic embed-and-upsert into the org's Pinecone namespace. Used by the
+ * health record service to make longitudinal events retrievable by RAG
+ * (e.g. Doctor Line recalling "this patient had dengue 6 months ago").
+ * Throws when the org is missing; Pinecone-unavailable is a soft no-op
+ * (callers treat indexing as best-effort).
+ */
+export async function embedAndUpsert(params: {
+  id: string
+  text: string
+  metadata: Record<string, string | number | boolean>
+}): Promise<void> {
+  const namespace = requireOrganizationId(String(params.metadata.organizationId ?? ''))
+  const index = getPineconeIndex()
+  if (!index || !isPineconeConfigured) {
+    logger.info('Pinecone not configured — skipped vault upsert', { id: params.id })
+    return
+  }
+
+  const [vector] = await embedTexts([params.text])
+  if (!vector) return
+
+  await withResilience(
+    async () => {
+      await index.namespace(namespace).upsert([
+        {
+          id: params.id,
+          values: vector,
+          metadata: { ...params.metadata, text: params.text.slice(0, 1000) },
+        },
+      ])
+      return true
+    },
+    { timeoutMs: 10_000, retries: 2, circuitKey: 'pinecone', fallback: false }
+  )
+}
+
 export async function indexPatientDocumentsFromCases(
   patientId: string,
   organizationId: string
 ): Promise<number> {
+  requireOrganizationId(organizationId)
   const cases = (await repository.listCases({ organizationId })).filter(isCase)
   let indexed = 0
 
@@ -144,6 +189,7 @@ export async function indexPatientDocumentsFromCases(
     for (const doc of caseDocuments(caseData)) {
       const existing = await repository.listDocumentEmbeddings({
         uploadedDocumentId: doc.id,
+        organizationId,
       })
       if (existing.length > 0) continue
 
@@ -225,6 +271,7 @@ export async function searchPatientVault(params: {
   callerOrganizationId: string
   topK?: number
 }): Promise<VaultSearchResult[]> {
+  requireOrganizationId(params.callerOrganizationId)
   if (params.organizationId !== params.callerOrganizationId) {
     return []
   }
@@ -236,17 +283,21 @@ export async function searchPatientVault(params: {
 
   if (index && isPineconeConfigured) {
     const [queryVector] = await embedTexts([params.query])
-    const response = await index.namespace(params.organizationId).query({
-      vector: queryVector!,
-      topK,
-      filter: {
-        patientId: { $eq: params.patientId },
-        organizationId: { $eq: params.organizationId },
-      },
-      includeMetadata: true,
-    })
+    const response = await withResilience(
+      () =>
+        index.namespace(params.organizationId).query({
+          vector: queryVector!,
+          topK,
+          filter: {
+            patientId: { $eq: params.patientId },
+            organizationId: { $eq: params.organizationId },
+          },
+          includeMetadata: true,
+        }),
+      { timeoutMs: 10_000, retries: 2, circuitKey: 'pinecone', fallback: null }
+    )
 
-    const results = (response.matches ?? [])
+    const results = (response?.matches ?? [])
       .filter((match) => {
         const meta = match.metadata as Record<string, unknown> | undefined
         return (
@@ -344,6 +395,7 @@ export async function getPatientVaultOverview(
   organizationId: string,
   callerOrganizationId: string
 ) {
+  requireOrganizationId(callerOrganizationId)
   if (organizationId !== callerOrganizationId) {
     throw new AppError(403, 'Organization mismatch')
   }

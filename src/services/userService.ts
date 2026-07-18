@@ -1,5 +1,6 @@
 import { repository } from '../db/repository'
 import * as auditService from './auditService'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
 import * as provisioningService from './provisioningService'
 import { AppError } from '../middleware/errorHandler'
 import type { OrganizationMember } from '../types/org'
@@ -44,17 +45,6 @@ export async function getCurrentUser(userId: string): Promise<UserRecord> {
   if (isOrgMember(memberRaw)) {
     return memberToUserRecord(memberRaw)
   }
-
-  // Legacy users table fallback
-  const users = await repository.listUsers()
-  const found = users.find(
-    (u) =>
-      typeof u === 'object' &&
-      u !== null &&
-      ((u as UserRecord).clerkId === userId || (u as UserRecord).id === userId)
-  ) as UserRecord | undefined
-
-  if (found) return found
 
   if (process.env.NODE_ENV === 'development') {
     return {
@@ -103,8 +93,9 @@ export async function updateCurrentUser(
   return getCurrentUser(userId)
 }
 
-export async function listUsers(): Promise<UserRecord[]> {
-  const results = await repository.listUsers()
+export async function listUsers(organizationId?: string): Promise<UserRecord[]> {
+  requireOrganizationId(organizationId)
+  const results = await repository.listUsers(organizationId)
   return results.filter((u): u is UserRecord => typeof u === 'object' && u !== null)
 }
 
@@ -151,6 +142,8 @@ export async function deactivateUser(userId: string, actorId = 'system'): Promis
   })
 }
 
-export async function getOrgMembers(): Promise<UserRecord[]> {
-  return listUsers()
+export async function getOrgMembers(organizationId?: string): Promise<UserRecord[]> {
+  const orgId = requireOrganizationId(organizationId)
+  const members = await repository.listOrganizationMembers(orgId)
+  return members.filter(isOrgMember).map(memberToUserRecord)
 }

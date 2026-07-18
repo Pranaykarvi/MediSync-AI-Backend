@@ -16,6 +16,13 @@ export interface AgentDefinition {
   id: AgentId
   dependsOn: AgentId[]
   timeoutMs: number
+  /**
+   * Contribution to the weighted evidential consensus score. Weights sum to
+   * 1.0 when every agent runs; buildConsensusDifferential re-normalizes over
+   * the agents that actually completed, so partial runs stay valid and newly
+   * registered agents are included automatically.
+   */
+  consensusWeight: number
   run(ctx: BlackboardContext): Promise<AgentResult>
   fallback(ctx: BlackboardContext): AgentResult
 }
@@ -41,6 +48,7 @@ function fallbackFor(id: AgentId): AgentResult {
 export const agentRegistry: Record<AgentId, AgentDefinition> = {
   nlp: {
     id: 'nlp',
+    consensusWeight: 0.0,
     dependsOn: [],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {
@@ -52,6 +60,7 @@ export const agentRegistry: Record<AgentId, AgentDefinition> = {
   },
   hypothesis: {
     id: 'hypothesis',
+    consensusWeight: 0.3,
     dependsOn: ['nlp'],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {
@@ -64,6 +73,7 @@ export const agentRegistry: Record<AgentId, AgentDefinition> = {
   },
   lab: {
     id: 'lab',
+    consensusWeight: 0.25,
     dependsOn: ['nlp'],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {
@@ -75,6 +85,7 @@ export const agentRegistry: Record<AgentId, AgentDefinition> = {
   },
   temporal: {
     id: 'temporal',
+    consensusWeight: 0.1,
     dependsOn: ['nlp'],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {
@@ -86,6 +97,7 @@ export const agentRegistry: Record<AgentId, AgentDefinition> = {
   },
   epidemiological: {
     id: 'epidemiological',
+    consensusWeight: 0.05,
     dependsOn: ['nlp'],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {
@@ -97,6 +109,7 @@ export const agentRegistry: Record<AgentId, AgentDefinition> = {
   },
   drug: {
     id: 'drug',
+    consensusWeight: 0.08,
     dependsOn: ['hypothesis'],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {
@@ -109,6 +122,7 @@ export const agentRegistry: Record<AgentId, AgentDefinition> = {
   },
   evidence: {
     id: 'evidence',
+    consensusWeight: 0.15,
     dependsOn: ['hypothesis'],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {
@@ -121,6 +135,7 @@ export const agentRegistry: Record<AgentId, AgentDefinition> = {
   },
   imaging: {
     id: 'imaging',
+    consensusWeight: 0.07,
     dependsOn: ['hypothesis'],
     timeoutMs: DEFAULT_TIMEOUT,
     async run(ctx) {

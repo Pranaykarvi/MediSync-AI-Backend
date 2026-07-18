@@ -58,6 +58,9 @@ app.use(errorHandler)
 
 if (require.main === module) {
   startScheduler()
+  void import('./config/ultravox')
+    .then(({ initUltravoxVoices }) => initUltravoxVoices())
+    .catch(() => undefined)
   void import('./services/storageService')
     .then(({ ensureStorageBucket }) => ensureStorageBucket())
     .catch(() => undefined)

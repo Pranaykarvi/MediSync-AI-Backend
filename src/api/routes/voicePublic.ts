@@ -15,18 +15,79 @@ const turnSchema = z.object({
   language: z.string().optional(),
 })
 
+const INTAKE_LINK_EXPIRY_MS = 30 * 60 * 1000
+
+function resolveJoinUrl(session: {
+  persona: string
+  status: string
+  startedAt: string
+  metadata: Record<string, unknown>
+}): { joinUrl: string } | { error: string } {
+  if (session.persona !== 'patient_intake') {
+    return { error: 'This link is not a patient intake session.' }
+  }
+  if (session.status !== 'in_progress') {
+    return { error: 'This intake session has already ended. Please ask the clinic for a new link.' }
+  }
+  if (Date.now() - new Date(session.startedAt).getTime() > INTAKE_LINK_EXPIRY_MS) {
+    return { error: 'This intake link has expired. Please ask the clinic to send a new one.' }
+  }
+  const joinUrl = String(session.metadata.ultravoxJoinUrl ?? '')
+  if (!joinUrl) {
+    return { error: 'This intake session is not ready for a voice call. Please try again shortly.' }
+  }
+  return { joinUrl }
+}
+
 router.get(
   '/sessions/:token',
   publicDemoLimiter,
   asyncHandler(async (req, res) => {
     const session = await voiceService.getVoiceSessionByToken(routeParam(req.params.token))
+    const join = resolveJoinUrl(session)
     res.json({
       id: session.id,
       persona: session.persona,
       status: session.status,
       language: session.metadata.language ?? 'en-IN',
       transcript: session.transcript,
+      joinUrl: 'joinUrl' in join ? join.joinUrl : undefined,
     })
+  })
+)
+
+// Token-based public join-url for the /voice/intake/[token] page. The access
+// token (not the raw session id) is the capability — do not weaken this to
+// id-based lookup. Validates persona, live status, and 30-minute expiry.
+router.get(
+  '/sessions/:token/join-url',
+  publicDemoLimiter,
+  asyncHandler(async (req, res) => {
+    const session = await voiceService.getVoiceSessionByToken(routeParam(req.params.token))
+    const join = resolveJoinUrl(session)
+    if ('error' in join) {
+      res.status(403).json({ error: 'INTAKE_LINK_INVALID', message: join.error })
+      return
+    }
+
+    // First name only — this is an unauthenticated endpoint, so keep the
+    // greeting friendly without exposing the full record.
+    let patientName: string | undefined
+    if (session.patientId && session.organizationId) {
+      try {
+        const { repository } = await import('../../db/repository')
+        const patientRaw = await repository.getPatientById(session.patientId, session.organizationId)
+        const fullName =
+          patientRaw && typeof patientRaw === 'object'
+            ? String((patientRaw as { name?: string }).name ?? '')
+            : ''
+        patientName = fullName.split(/\s+/)[0] || undefined
+      } catch {
+        patientName = undefined
+      }
+    }
+
+    res.json({ joinUrl: join.joinUrl, sessionId: session.id, patientName })
   })
 )
 
@@ -71,6 +132,35 @@ router.post(
     res.json(result)
   })
 )
+
+const ultravoxWebhookHandler = asyncHandler(async (req, res) => {
+  const body = (Buffer.isBuffer(req.body) ? JSON.parse(req.body.toString()) : req.body) as {
+    type?: string
+    event?: string
+    callId?: string
+    reason?: string
+    call?: { callId?: string; endReason?: string; metadata?: { sessionId?: string } }
+  }
+
+  const eventType = body.type ?? body.event ?? ''
+  const callId = body.callId ?? body.call?.callId ?? ''
+  const reason = body.reason ?? body.call?.endReason
+
+  if (eventType === 'call.ended' || eventType === 'call.failed') {
+    const result = await voiceService.handleUltravoxCallEvent(
+      callId,
+      eventType as 'call.ended' | 'call.failed',
+      reason
+    )
+    logger.info('Ultravox webhook processed', { eventType, callId, result })
+  }
+
+  res.sendStatus(200)
+})
+
+// Ultravox call lifecycle webhook — configure this URL in the Ultravox console.
+router.post('/webhook/ultravox', ultravoxWebhookHandler)
+export { ultravoxWebhookHandler }
 
 router.post(
   '/ultravox/error',

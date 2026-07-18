@@ -8,6 +8,66 @@ import { repository } from '../db/repository'
 import type { Patient } from '../types/patient'
 import { assertToolAccess } from './tools'
 import type { SessionContext, VoicePersonaId, VoiceToolName, VoiceSessionRecord } from './types'
+import { cancelAppointmentHandler, type CancelAppointmentInput } from './handlers/cancelAppointment'
+import {
+  sendConfirmationSMSHandler,
+  type ConfirmationMessageType,
+  type SendConfirmationSMSInput,
+} from './handlers/sendConfirmationSMS'
+import { getDifferentialHandler } from './handlers/getDifferential'
+import { getLabResultsHandler } from './handlers/getLabResults'
+import { getActiveAlertsHandler } from './handlers/getActiveAlerts'
+import { lookupPatientByNameHandler } from './handlers/lookupPatientByName'
+import { getEvidenceSummaryHandler } from './handlers/getEvidenceSummary'
+import { triggerPipelineReanalysisHandler } from './handlers/triggerPipelineReanalysis'
+import { getAgentConsensusDetailHandler } from './handlers/getAgentConsensusDetail'
+import { updateReceptionQueueHandler } from './handlers/updateReceptionQueue'
+import { listActiveAlertsForCase } from './handlers/shared'
+import { logger } from '../lib/logger'
+
+const IST = 'Asia/Kolkata'
+
+/**
+ * Best-effort automatic SMS after a successful booking / reschedule. The
+ * runtime dispatches tools sequentially, so the confirmation is chained here
+ * instead of relying on the model to make a second tool call.
+ */
+async function sendAppointmentActionSMS(
+  messageType: ConfirmationMessageType,
+  booked: { patientId: string; doctorName: string; scheduledAt: string },
+  ctx: SessionContext
+): Promise<string | null> {
+  if (!booked.patientId || !ctx.organizationId) return null
+  const when = new Date(booked.scheduledAt)
+  const input: SendConfirmationSMSInput = {
+    patientId: booked.patientId,
+    messageType,
+    appointmentDetails: {
+      doctorName: booked.doctorName || 'your doctor',
+      specialty: 'MediSync clinic',
+      date: when.toLocaleDateString('en-IN', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        timeZone: IST,
+      }),
+      time: when.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: IST,
+      }),
+    },
+  }
+  try {
+    return await sendConfirmationSMSHandler(input, ctx)
+  } catch (err) {
+    logger.warn('Automatic appointment SMS failed', {
+      messageType,
+      error: err instanceof Error ? err.message : String(err),
+    })
+    return null
+  }
+}
 
 function isPatient(value: unknown): value is Patient {
   return typeof value === 'object' && value !== null && 'id' in value
@@ -116,7 +176,12 @@ export async function executeVoiceTool(
         },
         ctx.actorId ?? 'voice-appointment'
       )
-      return { result: booked }
+      const smsNote = await sendAppointmentActionSMS(
+        'booking',
+        { patientId: booked.patientId, doctorName: booked.doctorName, scheduledAt: booked.scheduledAt },
+        ctx
+      )
+      return { result: { ...booked, smsConfirmation: smsNote ?? 'not sent' } }
     }
 
     case 'rescheduleAppointment': {
@@ -124,9 +189,15 @@ export async function executeVoiceTool(
       const updated = await telemedicineService.updateSession(
         sessionId,
         { scheduledAt: String(args.scheduledAt ?? new Date().toISOString()) },
-        ctx.actorId ?? 'voice-appointment'
+        ctx.actorId ?? 'voice-appointment',
+        ctx.organizationId ?? session.organizationId
       )
-      return { result: updated }
+      const rescheduleSmsNote = await sendAppointmentActionSMS(
+        'reschedule',
+        { patientId: updated.patientId, doctorName: updated.doctorName, scheduledAt: updated.scheduledAt },
+        ctx
+      )
+      return { result: { ...updated, smsConfirmation: rescheduleSmsNote ?? 'not sent' } }
     }
 
     case 'sendConfirmation': {
@@ -213,6 +284,14 @@ export async function executeVoiceTool(
             name: l.name, value: l.value, unit: l.unit, status: l.status,
           })),
           activeMedications: (caseRaw.medications as unknown[] ?? []).slice(0, 10),
+          activeAlerts: orgId
+            ? (await listActiveAlertsForCase(String(caseRaw.id), orgId)).slice(0, 5).map((a) => ({
+                severity: a.severity,
+                message: a.message,
+                triggeredBy: a.triggeredBy,
+                triggeredAt: a.triggeredAt,
+              }))
+            : [],
           updatedAt: caseRaw.updatedAt,
         },
       }
@@ -260,7 +339,8 @@ export async function executeVoiceTool(
         .map(m => String(m.name ?? m.brandName ?? '')).filter(Boolean).join(', ')
       const chiefComplaint = String(caseRaw2.chiefComplaint ?? '')
 
-      const ADVISORY = 'This assessment is advisory only — the clinical decision remains yours as the treating physician.'
+      const ADVISORY =
+        'This is advisory information to support your clinical judgment. The treatment decision rests entirely with you.'
 
       if (!openai) {
         return {
@@ -393,6 +473,130 @@ Respond with JSON only. Be concise and factual. Flag any allergy or interaction 
           note: matched.length === 0 ? 'No specialization match — showing general doctors' : undefined,
         },
       }
+    }
+
+    case 'cancelAppointment': {
+      const input: CancelAppointmentInput = {
+        appointmentId: String(args.appointmentId ?? args.sessionId ?? ''),
+        reason: String(args.reason ?? 'No reason given'),
+        patientConfirmed: args.patientConfirmed === true,
+      }
+      const spoken = await cancelAppointmentHandler(input, ctx)
+      return { result: spoken }
+    }
+
+    case 'sendConfirmationSMS': {
+      const details = (args.appointmentDetails ?? {}) as Record<string, unknown>
+      const messageType = String(args.messageType ?? 'booking')
+      const input: SendConfirmationSMSInput = {
+        patientId: String(args.patientId ?? ctx.patientId ?? session.patientId ?? ''),
+        messageType: (['booking', 'reschedule', 'cancellation', 'reminder'].includes(messageType)
+          ? messageType
+          : 'booking') as ConfirmationMessageType,
+        appointmentDetails: {
+          doctorName: String(details.doctorName ?? 'your doctor'),
+          specialty: String(details.specialty ?? 'MediSync clinic'),
+          date: String(details.date ?? ''),
+          time: String(details.time ?? ''),
+          location: details.location ? String(details.location) : undefined,
+        },
+      }
+      const spoken = await sendConfirmationSMSHandler(input, ctx)
+      return { result: spoken }
+    }
+
+    case 'getDifferential': {
+      const spoken = await getDifferentialHandler(
+        {
+          caseId: String(args.caseId ?? ctx.caseId ?? session.caseId ?? ''),
+          topN: args.topN != null ? Number(args.topN) : undefined,
+        },
+        ctx
+      )
+      return { result: spoken }
+    }
+
+    case 'getLabResults': {
+      const spoken = await getLabResultsHandler(
+        {
+          caseId: String(args.caseId ?? ctx.caseId ?? session.caseId ?? ''),
+          panel: args.panel ? String(args.panel) : undefined,
+        },
+        ctx
+      )
+      return { result: spoken }
+    }
+
+    case 'getActiveAlerts': {
+      const spoken = await getActiveAlertsHandler(
+        { caseId: String(args.caseId ?? ctx.caseId ?? session.caseId ?? '') },
+        ctx
+      )
+      return { result: spoken }
+    }
+
+    case 'lookupPatientByName': {
+      const spoken = await lookupPatientByNameHandler(
+        {
+          name: String(args.name ?? ''),
+          dateOfBirth: args.dateOfBirth ? String(args.dateOfBirth) : undefined,
+          abhaId: args.abhaId ? String(args.abhaId) : undefined,
+        },
+        ctx
+      )
+      return { result: spoken }
+    }
+
+    case 'getEvidenceSummary': {
+      const spoken = await getEvidenceSummaryHandler(
+        {
+          caseId: String(args.caseId ?? ctx.caseId ?? session.caseId ?? ''),
+          diagnosisName: args.diagnosisName ? String(args.diagnosisName) : undefined,
+          topic: args.topic ? String(args.topic) : undefined,
+        },
+        ctx
+      )
+      return { result: spoken }
+    }
+
+    case 'triggerPipelineReanalysis': {
+      const spoken = await triggerPipelineReanalysisHandler(
+        {
+          caseId: String(args.caseId ?? ctx.caseId ?? session.caseId ?? ''),
+          reason: args.reason ? String(args.reason) : undefined,
+        },
+        ctx
+      )
+      return { result: spoken }
+    }
+
+    case 'getAgentConsensusDetail': {
+      const spoken = await getAgentConsensusDetailHandler(
+        {
+          caseId: String(args.caseId ?? ctx.caseId ?? session.caseId ?? ''),
+          focusDiagnosis: args.focusDiagnosis ? String(args.focusDiagnosis) : undefined,
+        },
+        ctx
+      )
+      return { result: spoken }
+    }
+
+    case 'updateReceptionQueue': {
+      const spoken = await updateReceptionQueueHandler(
+        {
+          patientId: args.patientId ? String(args.patientId) : undefined,
+          patientName: args.patientName ? String(args.patientName) : undefined,
+          chiefComplaint: args.chiefComplaint ? String(args.chiefComplaint) : undefined,
+          urgencyLevel: ['routine', 'urgent', 'critical'].includes(String(args.urgencyLevel))
+            ? (String(args.urgencyLevel) as 'routine' | 'urgent' | 'critical')
+            : undefined,
+          urgencyReason: args.urgencyReason ? String(args.urgencyReason) : undefined,
+          symptoms: Array.isArray(args.symptoms) ? args.symptoms.map(String) : undefined,
+          medications: Array.isArray(args.medications) ? args.medications.map(String) : undefined,
+        },
+        ctx
+      )
+      return { result: spoken }
     }
 
     default:

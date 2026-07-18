@@ -1,5 +1,6 @@
 import { repository } from '../db/repository'
 import { logger } from '../lib/logger'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
 import type { AuditQuery } from '../types/api'
 
 export interface AuditLogEntry {
@@ -26,6 +27,7 @@ export async function log(entry: AuditLogEntry): Promise<void> {
       entityId: entry.entityId,
       details: entry.description,
       metadata: entry.metadata,
+      organizationId: entry.organizationId,
     })
   } catch (error) {
     logger.warn('Audit log write failed', {
@@ -35,12 +37,17 @@ export async function log(entry: AuditLogEntry): Promise<void> {
   }
 }
 
-export async function listAudit(filters?: AuditQuery): Promise<unknown[]> {
+export async function listAudit(
+  filters?: AuditQuery,
+  organizationId?: string
+): Promise<unknown[]> {
+  requireOrganizationId(organizationId)
   let results = await repository.listAudit({
     actorId: filters?.actorId,
     actionType: filters?.action ?? filters?.actionType,
     entityId: filters?.entityId,
     entityType: filters?.entityType,
+    organizationId,
     limit: filters?.limit ?? 100,
     offset: filters?.offset ?? 0,
   })

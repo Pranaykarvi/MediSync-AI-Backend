@@ -33,11 +33,12 @@ describe('voice persona RBAC', () => {
     expect(VOICE_PERSONAS.doctor_dictation.displayName).toBe('MediSync Scribe')
   })
 
-  it('uses one runtime registry with three persona configs', () => {
-    expect(PERSONA_REGISTRY).toHaveLength(3)
+  it('uses one runtime registry with four persona configs', () => {
+    expect(PERSONA_REGISTRY).toHaveLength(4)
     expect(Object.keys(VOICE_PERSONAS).sort()).toEqual([
       'appointment_taker',
       'doctor_dictation',
+      'doctor_line',
       'patient_intake',
     ])
     expect(PERSONA_ALLOWED_TOOLS.patient_intake).not.toEqual(PERSONA_ALLOWED_TOOLS.appointment_taker)

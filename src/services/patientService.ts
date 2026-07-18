@@ -1,5 +1,6 @@
 import { repository, type PatientFilters } from '../db/repository'
 import { AppError } from '../middleware/errorHandler'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
 import type { Patient } from '../types/patient'
 import type { Vitals, Case } from '../types/case'
 
@@ -12,11 +13,13 @@ function isCase(value: unknown): value is Case {
 }
 
 export async function listPatients(filters?: PatientFilters): Promise<Patient[]> {
+  requireOrganizationId(filters?.organizationId)
   const results = await repository.listPatients(filters)
   return results.filter(isPatient)
 }
 
 export async function getPatient(id: string, organizationId?: string): Promise<Patient> {
+  requireOrganizationId(organizationId)
   const found = await repository.getPatientById(id, organizationId)
   if (!isPatient(found)) {
     throw new AppError(404, 'Patient not found')
@@ -25,12 +28,14 @@ export async function getPatient(id: string, organizationId?: string): Promise<P
 }
 
 export async function getPatientVitals(patientId: string, organizationId?: string): Promise<Vitals[]> {
+  requireOrganizationId(organizationId)
   const cases = (await repository.listCases({ organizationId })).filter(isCase)
   const match = cases.find((c) => c.patientId === patientId)
   return match?.vitals ?? []
 }
 
 export async function lookupByAbha(abhaId: string, organizationId?: string): Promise<Patient | null> {
+  requireOrganizationId(organizationId)
   const found = await repository.getPatientByAbhaId(abhaId, organizationId)
   return isPatient(found) ? found : null
 }
@@ -48,6 +53,7 @@ export async function createPatient(
   payload: Partial<Patient>,
   actorId = 'system'
 ): Promise<Patient> {
+  const organizationId = requireOrganizationId(payload.organizationId)
   const id = `PAT-${String(Date.now()).slice(-6)}`
   const now = new Date().toISOString()
   const patient: Patient = {
@@ -71,7 +77,7 @@ export async function createPatient(
     totalCases: 0,
     lastVisit: now,
     registeredAt: now,
-    organizationId: payload.organizationId,
+    organizationId,
     registeredBy: actorId,
   }
   const created = await repository.createPatient(patient as unknown as Record<string, unknown>)
@@ -84,6 +90,7 @@ export async function updatePatient(
   _actorId = 'system',
   organizationId?: string
 ): Promise<Patient> {
+  requireOrganizationId(organizationId)
   const updated = await repository.updatePatient(id, updates as Record<string, unknown>, organizationId)
   if (!isPatient(updated)) {
     throw new AppError(404, 'Patient not found')
@@ -92,11 +99,13 @@ export async function updatePatient(
 }
 
 export async function getPatientCases(patientId: string, organizationId?: string): Promise<Case[]> {
+  requireOrganizationId(organizationId)
   const cases = (await repository.listCases({ organizationId })).filter(isCase)
   return cases.filter((c) => c.patientId === patientId)
 }
 
 export async function getPatientPrescriptions(patientId: string, organizationId?: string): Promise<unknown[]> {
+  requireOrganizationId(organizationId)
   const prescriptions = await repository.listPrescriptions(organizationId)
   return prescriptions.filter(
     (p) => typeof p === 'object' && p !== null && 'patientId' in p && p.patientId === patientId

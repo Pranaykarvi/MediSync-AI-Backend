@@ -15,6 +15,7 @@ export async function listAlerts(filters?: AlertFilters): Promise<Alert[]> {
 }
 
 export async function getAlert(id: string, organizationId?: string): Promise<Alert> {
+  requireOrganizationId(organizationId)
   const found = await repository.getAlertById(id, organizationId)
   if (!isAlert(found)) {
     throw new AppError(404, 'Alert not found')
@@ -26,8 +27,16 @@ export async function updateAlertStatus(
   id: string,
   status: AlertStatus,
   actorId = 'system',
-  organizationId?: string
+  organizationId?: string,
+  note?: string
 ): Promise<Alert> {
+  requireOrganizationId(organizationId)
+  if (status === 'dismissed') {
+    const current = await getAlert(id, organizationId)
+    if (current.severity === 'critical') {
+      throw new AppError(400, 'Critical alerts cannot be dismissed — review or escalate instead')
+    }
+  }
   const updated = await repository.updateAlert(
     id,
     {
@@ -45,7 +54,8 @@ export async function updateAlertStatus(
     actionType: 'alert_reviewed',
     entityType: 'alert',
     entityId: id,
-    description: `Status set to ${status}`,
+    description: note ? `Status set to ${status} — ${note.slice(0, 200)}` : `Status set to ${status}`,
+    organizationId,
   })
   return updated
 }

@@ -26,3 +26,14 @@ export interface Patient {
   organizationId?: string
   registeredBy?: string
 }
+
+/** Demographics-only search hit for voice patient lookup (no clinical data). */
+export interface PatientSearchResult {
+  id: string
+  name: string
+  dateOfBirth: string | null
+  gender: string | null
+  chronicConditions: string[]
+  abhaId: string | null
+  age: number | null
+}

@@ -1,6 +1,7 @@
 import { repository } from '../db/repository'
 import * as auditService from './auditService'
 import { AppError } from '../middleware/errorHandler'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
 
 const OT_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled', 'postponed'] as const
 
@@ -9,15 +10,18 @@ interface PharmacyItem {
   [key: string]: unknown
 }
 
-export async function listBeds(): Promise<unknown[]> {
-  return repository.listBeds()
+export async function listBeds(organizationId?: string): Promise<unknown[]> {
+  requireOrganizationId(organizationId)
+  return repository.listBeds(organizationId)
 }
 
 export async function updateBed(
   id: string,
   updates: Record<string, unknown>,
-  actorId = 'system'
+  actorId = 'system',
+  organizationId?: string
 ): Promise<unknown> {
+  requireOrganizationId(organizationId)
   const fields: Record<string, unknown> = {}
 
   if (typeof updates.isOccupied === 'boolean') {
@@ -34,13 +38,15 @@ export async function updateBed(
     }
   }
   if (typeof updates.patientName === 'string') fields.patientName = updates.patientName
+  if (typeof updates.patientId === 'string' || updates.patientId === null) fields.patientId = updates.patientId
+  if (typeof updates.caseId === 'string' || updates.caseId === null) fields.caseId = updates.caseId
   if (typeof updates.status === 'string') fields.status = updates.status
 
   if (Object.keys(fields).length === 0) {
     throw new AppError(400, 'No valid bed fields to update')
   }
 
-  const bed = await repository.updateBed(id, fields)
+  const bed = await repository.updateBed(id, fields, organizationId)
   if (!bed) {
     throw new AppError(404, 'Bed not found')
   }
@@ -50,15 +56,22 @@ export async function updateBed(
     entityType: 'bed',
     entityId: id,
     description: 'Bed status updated',
+    organizationId,
   })
   return bed
 }
 
-export async function listOtSchedule(): Promise<unknown[]> {
-  return repository.listOtSchedule()
+export async function listOtSchedule(organizationId?: string): Promise<unknown[]> {
+  requireOrganizationId(organizationId)
+  return repository.listOtSchedule(organizationId)
 }
 
-export async function createOtBooking(payload: Record<string, unknown>, actorId = 'system'): Promise<unknown> {
+export async function createOtBooking(
+  payload: Record<string, unknown>,
+  actorId = 'system',
+  organizationId?: string
+): Promise<unknown> {
+  const orgId = requireOrganizationId(organizationId)
   const patientName = typeof payload.patientName === 'string' ? payload.patientName.trim() : ''
   const procedure = typeof payload.procedure === 'string' ? payload.procedure.trim() : ''
   const surgeon = typeof payload.surgeon === 'string' ? payload.surgeon.trim() : ''
@@ -74,6 +87,7 @@ export async function createOtBooking(payload: Record<string, unknown>, actorId 
     surgeonName: surgeon,
     scheduledStart: new Date(scheduledAt).toISOString(),
     status: 'scheduled',
+    organizationId: orgId,
   })) as { id?: unknown }
 
   await auditService.log({
@@ -82,6 +96,7 @@ export async function createOtBooking(payload: Record<string, unknown>, actorId 
     entityType: 'ot_schedule',
     entityId: String(booking.id ?? ''),
     description: 'OT booking created',
+    organizationId: orgId,
   })
   return booking
 }
@@ -89,8 +104,10 @@ export async function createOtBooking(payload: Record<string, unknown>, actorId 
 export async function updateOtBooking(
   id: string,
   updates: Record<string, unknown>,
-  actorId = 'system'
+  actorId = 'system',
+  organizationId?: string
 ): Promise<unknown> {
+  requireOrganizationId(organizationId)
   const fields: Record<string, unknown> = {}
 
   if (typeof updates.status === 'string') {
@@ -107,7 +124,7 @@ export async function updateOtBooking(
     throw new AppError(400, 'No valid OT booking fields to update')
   }
 
-  const booking = await repository.updateOtBooking(id, fields)
+  const booking = await repository.updateOtBooking(id, fields, organizationId)
   if (!booking) {
     throw new AppError(404, 'OT booking not found')
   }
@@ -117,24 +134,29 @@ export async function updateOtBooking(
     entityType: 'ot_schedule',
     entityId: id,
     description: 'OT booking updated',
+    organizationId,
   })
   return booking
 }
 
-export async function listPharmacyInventory(): Promise<unknown[]> {
-  return repository.listPharmacyInventory()
+export async function listPharmacyInventory(organizationId?: string): Promise<unknown[]> {
+  requireOrganizationId(organizationId)
+  return repository.listPharmacyInventory(organizationId)
 }
 
-export async function getLowStockItems(): Promise<unknown[]> {
-  const inventory = (await repository.listPharmacyInventory()) as PharmacyItem[]
+export async function getLowStockItems(organizationId?: string): Promise<unknown[]> {
+  requireOrganizationId(organizationId)
+  const inventory = (await repository.listPharmacyInventory(organizationId)) as PharmacyItem[]
   return inventory.filter((item) => item.isLowStock === true)
 }
 
 export async function updatePharmacyStock(
   id: string,
   updates: Record<string, unknown>,
-  actorId = 'system'
+  actorId = 'system',
+  organizationId?: string
 ): Promise<unknown> {
+  requireOrganizationId(organizationId)
   const stock = Number(updates.stock ?? updates.stockUnits)
   if (!Number.isFinite(stock) || stock < 0) {
     throw new AppError(400, 'stock must be a non-negative number')
@@ -143,7 +165,7 @@ export async function updatePharmacyStock(
   const item = await repository.updatePharmacyStock(id, {
     stockUnits: Math.round(stock),
     lastRestocked: new Date().toISOString(),
-  })
+  }, organizationId)
   if (!item) {
     throw new AppError(404, 'Pharmacy item not found')
   }
@@ -153,6 +175,7 @@ export async function updatePharmacyStock(
     entityType: 'pharmacy_inventory',
     entityId: id,
     description: 'Pharmacy stock updated',
+    organizationId,
   })
   return item
 }

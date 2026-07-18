@@ -14,7 +14,7 @@ export function toUltravoxToolSchemas(tools: ToolDefinition[]) {
         {
           name: 'payload',
           location: 'PARAMETER_LOCATION_BODY',
-          schema: {
+          schema: tool.parameters ?? {
             type: 'object',
             description: `Arguments for ${tool.name}`,
             additionalProperties: true,

@@ -1,28 +1,28 @@
-import { AppError } from '../middleware/errorHandler'
+import { requireOrganizationId } from './requireOrganizationId'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** Require a valid organization UUID from auth context — used before any tenant data access. */
-export function requireOrganizationId(organizationId?: string): string {
-  if (!organizationId || !UUID_RE.test(organizationId)) {
-    throw new AppError(403, 'Organization context required')
-  }
-  return organizationId
-}
+/**
+ * Re-exported hard assertion — see src/lib/requireOrganizationId.ts.
+ * Kept here so existing `import { requireOrganizationId } from '../lib/tenantScope'`
+ * call sites all share the single enforcement path.
+ */
+export { requireOrganizationId }
 
 type OrgScopedQuery<T> = {
   eq(column: string, value: string): T
 }
 
-/** Apply organization_id filter when organizationId is provided (same pattern as listPatients). */
-export function scopeByOrganizationId<T extends OrgScopedQuery<T>>(
+/**
+ * Apply a MANDATORY organization_id filter. The old optional variant
+ * (scopeByOrganizationId — skip the filter when organizationId is missing)
+ * silently read across tenants and is intentionally gone — absence now throws.
+ */
+export function scopeToOrganization<T extends OrgScopedQuery<T>>(
   query: T,
-  organizationId?: string
+  organizationId: string | undefined | null
 ): T {
-  if (organizationId) {
-    return query.eq('organization_id', organizationId)
-  }
-  return query
+  return query.eq('organization_id', requireOrganizationId(organizationId))
 }
 
 export function isValidUuid(id: string): boolean {

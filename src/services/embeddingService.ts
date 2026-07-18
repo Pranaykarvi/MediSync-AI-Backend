@@ -1,6 +1,7 @@
 import { openai, isOpenAIConfigured, MODELS } from '../config/openai'
 import { env } from '../config/env'
 import { logger } from '../lib/logger'
+import { withResilience } from '../lib/withResilience'
 
 export async function embedTexts(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return []
@@ -9,11 +10,21 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
     logger.warn('OpenAI not configured — using deterministic stub embeddings')
     return texts.map((t) => stubEmbedding(t))
   }
+  const client = openai
 
-  const response = await openai.embeddings.create({
-    model: MODELS.embedding,
-    input: texts,
-  })
+  const response = await withResilience(
+    () =>
+      client.embeddings.create({
+        model: MODELS.embedding,
+        input: texts,
+      }),
+    { timeoutMs: 30_000, retries: 2, circuitKey: 'openai', fallback: null }
+  )
+
+  if (!response) {
+    logger.warn('OpenAI embeddings unavailable — using deterministic stub embeddings')
+    return texts.map((t) => stubEmbedding(t))
+  }
 
   return response.data.map((row) => row.embedding)
 }

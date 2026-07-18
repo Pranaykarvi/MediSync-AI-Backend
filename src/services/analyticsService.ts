@@ -1,4 +1,5 @@
 import { repository } from '../db/repository'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
 import type {
   AccuracyDataPoint,
   AgentDisagreementDataPoint,
@@ -10,31 +11,37 @@ import type {
 } from '../types/analytics'
 
 export async function getAnalyticsSummary(organizationId?: string): Promise<AnalyticsSummary> {
+  requireOrganizationId(organizationId)
   const analytics = await repository.getAnalytics(organizationId)
   return analytics.summary as AnalyticsSummary
 }
 
 export async function getDiagnosticAccuracy(organizationId?: string): Promise<AccuracyDataPoint[]> {
+  requireOrganizationId(organizationId)
   const analytics = await repository.getAnalytics(organizationId)
   return analytics.accuracy as AccuracyDataPoint[]
 }
 
 export async function getConfidenceCalibration(organizationId?: string): Promise<CalibrationDataPoint[]> {
+  requireOrganizationId(organizationId)
   const analytics = await repository.getAnalytics(organizationId)
   return analytics.calibration as CalibrationDataPoint[]
 }
 
 export async function getCaseVolume(organizationId?: string): Promise<CaseVolumeDataPoint[]> {
+  requireOrganizationId(organizationId)
   const analytics = await repository.getAnalytics(organizationId)
   return analytics.caseVolume as CaseVolumeDataPoint[]
 }
 
 export async function getTopConditions(organizationId?: string): Promise<ConditionPrevalenceDataPoint[]> {
+  requireOrganizationId(organizationId)
   const analytics = await repository.getAnalytics(organizationId)
   return analytics.conditions as ConditionPrevalenceDataPoint[]
 }
 
 export async function getAgentDisagreement(organizationId?: string): Promise<AgentDisagreementDataPoint[]> {
+  requireOrganizationId(organizationId)
   const analytics = await repository.getAnalytics(organizationId)
   return analytics.agentDisagreement as AgentDisagreementDataPoint[]
 }
@@ -49,6 +56,7 @@ function hasDifferential(value: unknown): value is CaseWithDifferential {
 }
 
 export async function getOverrideAnalysis(organizationId?: string): Promise<OverrideAnalysisDataPoint[]> {
+  requireOrganizationId(organizationId)
   const cases = (await repository.listCases({ organizationId })).filter(hasDifferential)
   const byDepartment = new Map<string, { decisions: number; overrides: number; note?: string }>()
 

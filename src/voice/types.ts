@@ -17,10 +17,22 @@ export type VoiceToolName =
   | 'consultOnTreatment'
   | 'getMyPatientsSummary'
   | 'findAvailableSpecialist'
+  | 'cancelAppointment'
+  | 'sendConfirmationSMS'
+  | 'getDifferential'
+  | 'getLabResults'
+  | 'getActiveAlerts'
+  | 'lookupPatientByName'
+  | 'getEvidenceSummary'
+  | 'triggerPipelineReanalysis'
+  | 'getAgentConsensusDetail'
+  | 'updateReceptionQueue'
 
 export interface ToolDefinition {
   name: VoiceToolName
   description: string
+  /** Optional JSON Schema for the tool's arguments (passed to Ultravox). */
+  parameters?: Record<string, unknown>
 }
 
 export interface TranscriptEntry {

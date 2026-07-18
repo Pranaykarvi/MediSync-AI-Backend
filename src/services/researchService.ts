@@ -1,6 +1,7 @@
 import { repository } from '../db/repository'
 import * as auditService from './auditService'
 import { AppError } from '../middleware/errorHandler'
+import { requireOrganizationId } from '../lib/requireOrganizationId'
 
 export interface ResearchExport {
   id: string
@@ -15,16 +16,19 @@ function isExport(value: unknown): value is ResearchExport {
   return typeof value === 'object' && value !== null && 'status' in value
 }
 
-export async function listExports(): Promise<ResearchExport[]> {
-  const results = await repository.listResearchExports()
+export async function listExports(organizationId?: string): Promise<ResearchExport[]> {
+  requireOrganizationId(organizationId)
+  const results = await repository.listResearchExports(organizationId)
   return results.filter(isExport)
 }
 
 export async function createExport(
   payload: Record<string, unknown>,
-  actorId = 'system'
+  actorId = 'system',
+  organizationId?: string
 ): Promise<ResearchExport> {
-  const created = await repository.createResearchExport(payload)
+  const orgId = requireOrganizationId(organizationId ?? (payload.organizationId as string | undefined))
+  const created = await repository.createResearchExport({ ...payload, organizationId: orgId })
   const exportRecord = isExport(created)
     ? created
     : ({
@@ -42,13 +46,14 @@ export async function createExport(
     entityType: 'research_export',
     entityId: exportRecord.id,
     description: 'Research export queued',
+    organizationId: orgId,
   })
 
   return exportRecord
 }
 
-export async function getExport(id: string): Promise<ResearchExport> {
-  const exports = await listExports()
+export async function getExport(id: string, organizationId?: string): Promise<ResearchExport> {
+  const exports = await listExports(organizationId)
   const found = exports.find((e) => e.id === id)
   if (!found) {
     throw new AppError(404, 'Export not found')
@@ -65,7 +70,8 @@ export async function getExportCsv(
   id: string,
   organizationId?: string
 ): Promise<{ filename: string; csv: string }> {
-  const exp = await getExport(id)
+  requireOrganizationId(organizationId)
+  const exp = await getExport(id, organizationId)
   if (exp.status !== 'ready') {
     throw new AppError(409, 'Export is not ready for download')
   }
