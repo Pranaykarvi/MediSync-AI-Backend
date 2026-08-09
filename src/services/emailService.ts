@@ -35,6 +35,32 @@ export async function sendCredentialsEmail(params: {
   await sendEmail(params.to, subject, html)
 }
 
+export async function sendFollowUpReminder(params: {
+  to: string
+  doctorName: string
+  patientName: string
+  caseId?: string | null
+  diagnosis?: string | null
+  icdCode?: string | null
+  followUpDate: string
+}): Promise<void> {
+  const subject = `Follow-up due tomorrow: ${params.patientName}`
+  const html = `
+    <div style="font-family: Inter, system-ui, sans-serif; max-width: 520px; margin: 0 auto; color: #111;">
+      <h2 style="font-size: 18px; margin-bottom: 8px;">Follow-up reminder</h2>
+      <p style="color: #444;">Dear ${params.doctorName || 'Doctor'},</p>
+      <p style="color: #444;">A patient follow-up is due tomorrow:</p>
+      <ul style="background: #f5f5f5; padding: 16px 24px; border-radius: 8px; list-style: none;">
+        <li><strong>Patient:</strong> ${params.patientName}</li>
+        ${params.caseId ? `<li><strong>Case ID:</strong> ${params.caseId}</li>` : ''}
+        ${params.diagnosis ? `<li><strong>Diagnosis:</strong> ${params.diagnosis}${params.icdCode ? ` (${params.icdCode})` : ''}</li>` : ''}
+        <li><strong>Follow-up date:</strong> ${new Date(params.followUpDate).toLocaleDateString('en-IN')}</li>
+      </ul>
+    </div>
+  `
+  await sendEmail(params.to, subject, html)
+}
+
 export function getAppLoginUrl(): string {
   return env.APP_LOGIN_URL
 }

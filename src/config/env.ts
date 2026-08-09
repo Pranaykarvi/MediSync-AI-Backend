@@ -29,6 +29,7 @@ const envSchema = z.object({
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_FROM_NUMBER: z.string().optional(),
   TWILIO_VOICE_NUMBER: z.string().optional(),
+  TWILIO_WHATSAPP_FROM: z.string().optional(),
 
   IDSP_API_URL: z.string().default('https://idsp.nic.in/api'),
   IDSP_API_KEY: z.string().optional(),

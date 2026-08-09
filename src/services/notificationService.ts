@@ -43,8 +43,35 @@ export async function sendSMS(to: string, message: string): Promise<void> {
   )
 }
 
-export async function sendWhatsApp(_to: string, message: string): Promise<void> {
-  logger.info('WhatsApp notification (log-only fallback)', { messageLength: message.length })
+export async function sendWhatsApp(to: string, message: string): Promise<void> {
+  if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN) {
+    logger.info('WhatsApp notification (log-only fallback)', {
+      to: '[REDACTED]',
+      messageLength: message.length,
+    })
+    return
+  }
+  const from = env.TWILIO_WHATSAPP_FROM || '+14155238886' // Twilio sandbox default
+  const twilio = (await import('twilio')).default
+  const client = twilio(env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN)
+  // WhatsApp is non-critical: never throw. The circuit breaker returns the
+  // fallback on failure and we log rather than propagate.
+  const ok = await withResilience(
+    async () => {
+      await client.messages.create({
+        from: `whatsapp:${from}`,
+        to: `whatsapp:${to}`,
+        body: message,
+      })
+      return true
+    },
+    { timeoutMs: 10_000, retries: 2, circuitKey: 'twilio', fallback: false }
+  )
+  if (ok) {
+    logger.info('WhatsApp sent', { to: `${to.slice(0, 6)}***` })
+  } else {
+    logger.warn('WhatsApp send failed (non-critical)', { to: `${to.slice(0, 6)}***` })
+  }
 }
 
 export async function notifyDoctorCriticalAlert(

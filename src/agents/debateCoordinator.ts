@@ -15,6 +15,14 @@ export interface DebateResult extends CaseConflict {
   agent1Rebuttal?: string
   agent2Rebuttal?: string
   debateTranscript: DebateTranscriptEntry[]
+  /** Which side the arbiter favored, when an LLM arbiter ran. */
+  winner?: 'agent1' | 'agent2' | 'tie'
+  /**
+   * Confidence multiplier delta applied to the losing agent's output
+   * (between -0.2 and 0.0). Consumed by the orchestrator before consensus.
+   */
+  confidenceAdjustment?: number
+  losingAgentId?: AgentId
 }
 
 const AGENT_LABELS: Record<AgentId, string> = {
@@ -58,30 +66,50 @@ async function callAgentWithCounterEvidence(
   )
 }
 
-function arbitrate(params: {
+interface Arbitration {
+  resolution: string
+  resolved: boolean
+  winner?: 'agent1' | 'agent2' | 'tie'
+  confidenceAdjustment?: number
+  losingAgentId?: AgentId
+}
+
+/**
+ * Deterministic keyword-based arbiter — used as a fallback when no LLM arbiter
+ * is available (e.g. OpenAI unconfigured, offline, or rate-limited).
+ */
+function arbitrateHeuristic(params: {
   conflict: CaseConflict
   rebuttalA: string
   rebuttalB: string
-}): { resolution: string; resolved: boolean } {
+}): Arbitration {
   const { conflict, rebuttalA, rebuttalB } = params
-  const aConcedes = /revise|reconsider|lower confidence|withdraw/i.test(rebuttalA)
-  const bConcedes = /revise|reconsider|lower confidence|withdraw/i.test(rebuttalB)
+  const concedes = /revise|reconsider|lower confidence|withdraw|concede|agree/i
+  const aConcedes = concedes.test(rebuttalA)
+  const bConcedes = concedes.test(rebuttalB)
 
   if (aConcedes && !bConcedes) {
     return {
       resolved: true,
+      winner: 'agent2',
+      losingAgentId: conflict.agent1Id as AgentId,
+      confidenceAdjustment: -0.1,
       resolution: `${AGENT_LABELS[conflict.agent2Id as AgentId]} position accepted after debate; ${AGENT_LABELS[conflict.agent1Id as AgentId]} revised.`,
     }
   }
   if (bConcedes && !aConcedes) {
     return {
       resolved: true,
+      winner: 'agent1',
+      losingAgentId: conflict.agent2Id as AgentId,
+      confidenceAdjustment: -0.1,
       resolution: `${AGENT_LABELS[conflict.agent1Id as AgentId]} position accepted after debate; ${AGENT_LABELS[conflict.agent2Id as AgentId]} revised.`,
     }
   }
   if (aConcedes && bConcedes) {
     return {
       resolved: true,
+      winner: 'tie',
       resolution: 'Both agents revised positions; manual clinical review recommended.',
     }
   }
@@ -90,6 +118,71 @@ function arbitrate(params: {
     resolved: false,
     resolution:
       'Debate unresolved after one exchange — applying 10% confidence reduction and flagging low consensus.',
+  }
+}
+
+/**
+ * LLM-backed neutral arbiter. Weighs both agents' clinical reasoning and
+ * returns a winner plus a small confidence adjustment for the losing agent.
+ * Falls back to the deterministic heuristic if the LLM is unavailable or
+ * returns an unparseable verdict.
+ */
+async function arbitrate(params: {
+  conflict: CaseConflict
+  rebuttalA: string
+  rebuttalB: string
+}): Promise<Arbitration> {
+  const { conflict, rebuttalA, rebuttalB } = params
+  const agentA = conflict.agent1Id as AgentId
+  const agentB = conflict.agent2Id as AgentId
+
+  const verdict = await callLLMJson(
+    'You are a neutral medical arbiter evaluating a disagreement between two clinical AI agents. Judge only which side has the stronger clinical reasoning. Respond as JSON: { "winner": "A" | "B" | "tie", "rationale": "1-2 sentences", "confidence_adjustment": number between -0.2 and 0.0 }. confidence_adjustment is the penalty applied to the LOSING agent (0.0 for a tie).',
+    JSON.stringify({
+      agent_a: AGENT_LABELS[agentA],
+      agent_a_position: conflict.agent1Claim,
+      agent_a_rebuttal: rebuttalA,
+      agent_b: AGENT_LABELS[agentB],
+      agent_b_position: conflict.agent2Claim,
+      agent_b_rebuttal: rebuttalB,
+      conflict_type: conflict.conflictType,
+    })
+  )
+
+  const rawWinner =
+    typeof verdict?.winner === 'string' ? verdict.winner.trim().toUpperCase() : null
+  if (!rawWinner || !['A', 'B', 'TIE'].includes(rawWinner)) {
+    return arbitrateHeuristic(params)
+  }
+
+  const rationale =
+    typeof verdict?.rationale === 'string' && verdict.rationale.trim().length > 0
+      ? verdict.rationale.trim()
+      : 'Arbiter reviewed both positions.'
+  // Clamp adjustment into the allowed [-0.2, 0.0] band.
+  const adjustmentRaw = Number(verdict?.confidence_adjustment ?? 0)
+  const confidenceAdjustment = Number.isFinite(adjustmentRaw)
+    ? Math.max(-0.2, Math.min(0, adjustmentRaw))
+    : 0
+
+  if (rawWinner === 'TIE') {
+    return {
+      resolved: true,
+      winner: 'tie',
+      confidenceAdjustment: 0,
+      resolution: `Arbiter: neither side is clearly stronger — ${rationale}`,
+    }
+  }
+
+  const winner = rawWinner === 'A' ? 'agent1' : 'agent2'
+  const losingAgentId = rawWinner === 'A' ? agentB : agentA
+  const winningLabel = rawWinner === 'A' ? AGENT_LABELS[agentA] : AGENT_LABELS[agentB]
+  return {
+    resolved: true,
+    winner,
+    losingAgentId,
+    confidenceAdjustment,
+    resolution: `Arbiter favored ${winningLabel}: ${rationale} (losing agent confidence adjusted by ${confidenceAdjustment}).`,
   }
 }
 
@@ -147,7 +240,8 @@ export async function runDebate(
     callAgentWithCounterEvidence(agentB, conflict.agent1Claim, ctx),
   ])
 
-  const { resolution, resolved } = arbitrate({ conflict, rebuttalA, rebuttalB })
+  const { resolution, resolved, winner, confidenceAdjustment, losingAgentId } =
+    await arbitrate({ conflict, rebuttalA, rebuttalB })
   const debateTranscript = buildTranscript(conflict, rebuttalA, rebuttalB, resolution)
 
   return {
@@ -157,6 +251,9 @@ export async function runDebate(
     debateTranscript,
     resolution,
     resolvedByOrchestrator: resolved,
+    winner,
+    confidenceAdjustment,
+    losingAgentId,
   }
 }
 

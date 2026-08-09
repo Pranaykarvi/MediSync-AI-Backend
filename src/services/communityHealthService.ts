@@ -1,5 +1,8 @@
 import { repository } from '../db/repository'
 import * as auditService from './auditService'
+import { AppError } from '../middleware/errorHandler'
+import { getSupabase } from '../config/supabase'
+import { logger } from '../lib/logger'
 import { requireOrganizationId } from '../lib/requireOrganizationId'
 
 export interface CommunityPatient {
@@ -120,7 +123,7 @@ export async function completeVisit(
     orgId
   )
   if (!updated) {
-    throw new Error('Visit not found')
+    throw new AppError(404, 'Visit not found', 'VISIT_NOT_FOUND')
   }
   if (payload.vitals && Object.keys(payload.vitals).length > 0) {
     await captureVitals(
@@ -140,19 +143,57 @@ export async function completeVisit(
   return updated as HomeVisit
 }
 
+function num(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
 export async function captureVitals(
   payload: Record<string, unknown>,
   actorId = 'system',
   organizationId?: string
 ): Promise<Record<string, unknown>> {
   const orgId = requireOrganizationId(organizationId)
-  const entry = { ...payload, recordedAt: new Date().toISOString() }
+  const recordedAt = new Date().toISOString()
+  const entry = { ...payload, recordedAt }
+  const { patientId, patientName, visitId, notes, ...measurements } = payload
+
+  // Persist into the first-class community_vitals table (migration 016). Community
+  // patients use TEXT ids, so these cannot live in the clinical `vitals` table
+  // (its patient_id is a UUID FK to patients). Insert is best-effort: if the DB
+  // or table is unavailable we still record the measurements in the audit trail.
+  const db = getSupabase()
+  if (db) {
+    const { error } = await db.from('community_vitals').insert({
+      community_patient_id: String(patientId ?? 'unknown'),
+      organization_id: orgId,
+      visit_id: (visitId as string) ?? null,
+      bp_systolic: num(measurements.bpSystolic ?? measurements.bp_systolic),
+      bp_diastolic: num(measurements.bpDiastolic ?? measurements.bp_diastolic),
+      heart_rate: num(measurements.heartRate ?? measurements.heart_rate),
+      temperature_c: num(measurements.temperatureC ?? measurements.temperature_c),
+      spo2: num(measurements.spo2),
+      weight_kg: num(measurements.weightKg ?? measurements.weight_kg),
+      height_cm: num(measurements.heightCm ?? measurements.height_cm),
+      recorded_by: actorId,
+      recorded_at: recordedAt,
+      notes: (notes as string) ?? null,
+    })
+    if (error) {
+      logger.warn('captureVitals: community_vitals insert failed (recording to audit only)', {
+        error: error.message,
+      })
+    }
+  }
+
   await auditService.log({
     actorId,
-    actionType: 'community_vitals_captured',
-    entityType: 'vitals',
-    entityId: String(payload.patientId ?? 'unknown'),
-    description: 'Community vitals captured',
+    actionType: 'vitals_recorded',
+    entityType: 'community_patient',
+    entityId: String(patientId ?? 'unknown'),
+    description: `Community vitals recorded${patientName ? ` for ${String(patientName)}` : ''}`,
+    metadata: { patientId, patientName, recordedAt, vitals: measurements },
     organizationId: orgId,
   })
   return entry

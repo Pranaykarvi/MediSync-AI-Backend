@@ -1,6 +1,10 @@
 import { randomBytes } from 'crypto'
 import { checkSafetyInterrupt } from './safety'
-import { sanitizeAssistantOutput } from './outputGuard'
+import {
+  sanitizeAssistantOutput,
+  validateAdvisoryCloser,
+  validateEmergencyDiagnosticLanguage,
+} from './outputGuard'
 import { getPersonaConfig } from './personas'
 import { generatePersonaTurn } from './providers/openaiVoiceProvider'
 import { executeVoiceTool } from './toolHandlers'
@@ -84,7 +88,11 @@ export class VoiceAgentRuntime {
       transcript,
       chunk.text
     )
+    // Layered output guards (Task B): banned-phrase sanitize → emergency
+    // diagnostic-language catch (patient-facing) → advisory closer (doctor_line).
     let assistantText = sanitizeAssistantOutput(llmTurn.reply, persona.id)
+    assistantText = validateEmergencyDiagnosticLanguage(assistantText, persona.id)
+    assistantText = validateAdvisoryCloser(assistantText, persona.id)
     const toolCalls: AgentTurn['toolCalls'] = []
     let updatedSession: VoiceSessionRecord = { ...session, transcript }
 

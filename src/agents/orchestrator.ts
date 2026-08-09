@@ -8,13 +8,16 @@ import type {
   CaseConflict,
   ConsensusComputation,
   DiagnosisCandidate,
+  DrugWarning,
+  EvidenceItem,
   LabResult,
   RiskScores,
+  UploadedDocument,
   Vitals,
 } from '../types/case'
 import type { Patient } from '../types/patient'
 import type { Alert } from '../types/alert'
-import type { AgentContext, AgentResult, VitalsData } from './types'
+import type { AgentContext, AgentResult, UploadedDocumentContext, VitalsData } from './types'
 import * as auditService from '../services/auditService'
 import {
   createBlackboard,
@@ -26,6 +29,7 @@ import {
 import { applyUnresolvedConflictPenalty, detectConflicts } from './conflicts'
 import { runDebatesForConflicts } from './debateCoordinator'
 import { agentRegistry, runRegistryPipeline } from './registry'
+import { withCaseLock } from '../lib/caseLock'
 
 export const ORCHESTRATOR_VERSION = 'v2-debate'
 
@@ -35,6 +39,42 @@ function isCase(value: unknown): value is Case {
 
 function isPatient(value: unknown): value is Patient {
   return typeof value === 'object' && value !== null && 'id' in value && 'name' in value
+}
+
+/**
+ * Extract a flat medication name list from the case's `medications` JSONB.
+ * The wizard stores either strings ("Metformin 500mg BD") or objects with
+ * drugName/name fields; normalize both to strings for the drug-safety agent.
+ */
+function extractMedications(caseData: Case): string[] {
+  const raw = (caseData as Case & { medications?: unknown }).medications
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => {
+      if (typeof item === 'string') return item.trim()
+      if (item && typeof item === 'object') {
+        const m = item as Record<string, unknown>
+        const name = String(m.drugName ?? m.name ?? m.genericName ?? '').trim()
+        const dosage = String(m.dosage ?? '').trim()
+        return [name, dosage].filter(Boolean).join(' ').trim()
+      }
+      return ''
+    })
+    .filter((s): s is string => s.length > 0)
+}
+
+/**
+ * The persisted case row exposes uploaded documents under the `documents`
+ * JSONB column (getCaseById maps it verbatim). Earlier code read
+ * `uploadedDocuments`, which only exists after caseService normalization, so
+ * the imaging agent received an empty list in production. Read both.
+ */
+function extractDocuments(caseData: Case): UploadedDocument[] {
+  const raw =
+    (caseData as Case & { documents?: unknown }).documents ??
+    caseData.uploadedDocuments ??
+    []
+  return Array.isArray(raw) ? (raw as UploadedDocument[]) : []
 }
 
 function latestVitals(vitals: Vitals[]): VitalsData | null {
@@ -67,6 +107,14 @@ async function buildContext(caseData: Case): Promise<AgentContext> {
     (c) => c.patientId === caseData.patientId && c.id !== caseData.id
   )
 
+  const documents = extractDocuments(caseData)
+  const uploadedDocuments: UploadedDocumentContext[] = documents.map((d) => ({
+    id: d.id,
+    fileType: d.fileType,
+    ocrText: d.ocrText,
+    ocrStatus: d.ocrStatus,
+  }))
+
   return {
     caseId: caseData.id,
     patientId: caseData.patientId,
@@ -82,8 +130,9 @@ async function buildContext(caseData: Case): Promise<AgentContext> {
       referenceMax: lab.referenceMax,
       status: lab.status,
     })),
-    medications: [],
-    uploadedDocumentIds: (caseData.uploadedDocuments ?? []).map((d) => d.id),
+    medications: extractMedications(caseData),
+    uploadedDocumentIds: documents.map((d) => d.id),
+    uploadedDocuments,
     patientHistory: {
       chronicConditions: patient?.chronicConditions ?? [],
       allergies: patient?.allergies ?? [],
@@ -162,6 +211,40 @@ export function buildConsensusDifferential(
   const agentWeights: Record<string, number> = Object.fromEntries(weightMap)
   const conflictPenalty = applyUnresolvedConflictPenalty(conflicts)
 
+  // Wire real agent evidence/warnings into each candidate (Task 1.2). The
+  // evidence agent keys its output by diagnosis name; the drug agent produces
+  // case-level interaction warnings that apply regardless of diagnosis.
+  const evidenceByDiagnosis =
+    (results.get('evidence')?.rawOutput.evidence_by_diagnosis as
+      | Record<string, Array<Record<string, unknown>>>
+      | undefined) ?? {}
+  const normalizedEvidence = new Map<string, Array<Record<string, unknown>>>()
+  for (const [dx, items] of Object.entries(evidenceByDiagnosis)) {
+    normalizedEvidence.set(dx.toLowerCase().trim(), items)
+  }
+  const drugWarningsRaw =
+    (results.get('drug')?.rawOutput.warnings as
+      | Array<{
+          severity: DrugWarning['severity']
+          drug1: string
+          drug2: string
+          description: string
+          recommendation: string
+        }>
+      | undefined) ?? []
+  const drugWarnings: DrugWarning[] = drugWarningsRaw.map((w, i) => ({
+    id: `DW-${i + 1}`,
+    severity: w.severity,
+    drug1: w.drug1,
+    drug2: w.drug2,
+    description: w.description,
+    recommendation: w.recommendation,
+  }))
+  // Lab-disagreement conflicts become contradicting factors on the top diagnosis.
+  const labContradictions = conflicts
+    .filter((c) => c.agent2Id === 'lab' && !c.resolvedByOrchestrator)
+    .map((c) => c.agent2Claim)
+
   return hypotheses.slice(0, 5).map((h, index) => {
     let weighted = h.confidence * (weightMap.get('hypothesis') ?? 0)
     for (const [agentId, weight] of weightMap.entries()) {
@@ -179,15 +262,27 @@ export function buildConsensusDifferential(
       conflictPenalty,
     }
 
+    const rawItems = normalizedEvidence.get(h.diagnosisName.toLowerCase().trim()) ?? []
+    const supportingEvidence: EvidenceItem[] = rawItems.map((item, i) => ({
+      id: `EV-${index + 1}-${i + 1}`,
+      source: String(item.source ?? 'Unknown source'),
+      sourceType: (item.sourceType as EvidenceItem['sourceType']) ?? 'literature',
+      qualityLevel: (item.qualityLevel as EvidenceItem['qualityLevel']) ?? 'medium',
+      excerpt: String(item.excerpt ?? ''),
+      url: typeof item.url === 'string' ? item.url : undefined,
+      publishedYear:
+        typeof item.publishedYear === 'number' ? item.publishedYear : undefined,
+    }))
+
     return {
       id: `DIAG-${Date.now()}-${index + 1}`,
       rank: index + 1,
       diagnosisName: h.diagnosisName,
       icdCode: h.icdCode,
       confidence: Math.round(finalConfidence * 100) / 100,
-      supportingEvidence: [],
-      contradictingFactors: [],
-      drugWarnings: [],
+      supportingEvidence,
+      contradictingFactors: index === 0 ? labContradictions : [],
+      drugWarnings,
       recommendedTests: ['Confirmatory workup as clinically indicated'],
       doctorDecision: 'pending',
       agentAgreementScore: Math.max(
@@ -324,6 +419,12 @@ async function generateAlerts(
 }
 
 export async function runPipeline(caseId: string, organizationId?: string): Promise<void> {
+  // Serialize concurrent runs for the same case so their in-memory blackboard
+  // state cannot interleave (Task 1.6).
+  return withCaseLock(caseId, () => runPipelineInner(caseId, organizationId))
+}
+
+async function runPipelineInner(caseId: string, organizationId?: string): Promise<void> {
   const pipelineStarted = new Date().toISOString()
   await repository.setPipelineJob(caseId, { status: 'running', startedAt: pipelineStarted })
 
@@ -415,6 +516,18 @@ export async function runPipeline(caseId: string, organizationId?: string): Prom
     const rawConflicts = detectConflicts(hypothesis, lab, temporal)
     const debatedConflicts =
       rawConflicts.length > 0 ? await runDebatesForConflicts(rawConflicts, board) : []
+
+    // Apply the arbiter's confidence adjustment to the losing agent's output so
+    // the penalty flows into the weighted consensus (Task 1.5).
+    for (const debate of debatedConflicts) {
+      const { losingAgentId, confidenceAdjustment } = debate
+      if (!losingAgentId || !confidenceAdjustment || confidenceAdjustment >= 0) continue
+      const loser = resultsMap.get(losingAgentId)
+      if (loser && loser.status === 'complete') {
+        const adjusted = Math.max(0, loser.confidence * (1 + confidenceAdjustment))
+        resultsMap.set(losingAgentId, { ...loser, confidence: Math.round(adjusted) })
+      }
+    }
 
     const differential = buildConsensusDifferential(hypothesis, resultsMap, debatedConflicts)
     const riskScores = computeRiskScores(context, differential)

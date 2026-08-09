@@ -43,4 +43,19 @@ describe('voice safety interrupt layer', () => {
     const result = checkSafetyInterrupt({ text: 'heart attack symptoms', speaker: 'user' }, 'web_session')
     expect(result?.action).toBe('escalate_web_alert')
   })
+
+  it('detects the added pediatric, sepsis and FAST-stroke patterns (Task 2.6)', () => {
+    const cases: Array<[string, string]> = [
+      ['My baby is not breathing', 'pediatric_emergency'],
+      ['My child is having a seizure', 'pediatric_emergency'],
+      ['He has a high fever and is very confused', 'sepsis'],
+      ['Her face is drooping and her arm is weak', 'stroke_symptoms'],
+      ['This is the worst headache of my life', 'stroke_symptoms'],
+    ]
+    for (const [text, label] of cases) {
+      const result = checkSafetyInterrupt({ text, speaker: 'user' }, 'web_session')
+      expect(result, `expected escalation for: ${text}`).not.toBeNull()
+      expect(result?.matchedPattern).toBe(label)
+    }
+  })
 })

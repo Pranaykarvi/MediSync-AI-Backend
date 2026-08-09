@@ -52,11 +52,20 @@ export const requireAuth = (
     return
   }
 
-  const auth = getAuth(req)
+  // A malformed/expired token can make getAuth throw — that must be a 401, not a 500.
+  let auth: ReturnType<typeof getAuth>
+  try {
+    auth = getAuth(req)
+  } catch {
+    res.status(401).json({ error: 'Unauthorized', message: 'Invalid session', code: 'INVALID_SESSION' })
+    return
+  }
+
   if (!auth.userId) {
     res.status(401).json({
       error: 'Unauthorized',
-      message: 'Valid authentication required',
+      message: 'Authentication required',
+      code: 'AUTH_REQUIRED',
     })
     return
   }

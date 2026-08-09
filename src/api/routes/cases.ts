@@ -6,7 +6,7 @@ import { validateBody } from '../../middleware/validate'
 import * as caseService from '../../services/caseService'
 import type { CaseFilters } from '../../db/repository'
 import { routeParam } from '../../lib/routeParams'
-import { pipelineLimiter, uploadLimiter } from '../../middleware/rateLimiter'
+import { pipelineLimiter, pipelineOrgLimiter, uploadLimiter } from '../../middleware/rateLimiter'
 import { requireRole } from '../../middleware/orgAuth'
 import type { OverrideReasonCode } from '../../types/case'
 
@@ -124,6 +124,7 @@ router.delete(
 router.post(
   '/:id/pipeline/trigger',
   pipelineLimiter,
+  pipelineOrgLimiter,
   requireRole('doctor', 'hospital_admin'),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'

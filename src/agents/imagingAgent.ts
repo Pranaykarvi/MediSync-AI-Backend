@@ -7,7 +7,19 @@ export async function runImagingAgent(
 ): Promise<AgentResult> {
   const started = Date.now()
   try {
-    if (context.uploadedDocumentIds.length === 0) {
+    // Prefer full document records (with OCR text); fall back to bare IDs for
+    // older blackboard traces serialized before uploadedDocuments existed.
+    const docs =
+      context.uploadedDocuments && context.uploadedDocuments.length > 0
+        ? context.uploadedDocuments
+        : context.uploadedDocumentIds.map((id) => ({
+            id,
+            fileType: 'image' as const,
+            ocrText: undefined,
+            ocrStatus: undefined,
+          }))
+
+    if (docs.length === 0) {
       return completeResult(
         'imaging',
         0,
@@ -18,28 +30,57 @@ export async function runImagingAgent(
       )
     }
 
+    // Documents whose OCR completed and produced text can be analyzed for real.
+    const ocrDocs = docs.filter(
+      (d) => d.ocrStatus === 'complete' && (d.ocrText ?? '').trim().length > 0
+    )
+
+    if (ocrDocs.length === 0) {
+      // Preserve the prior stub behavior when no OCR text is available yet.
+      return completeResult(
+        'imaging',
+        0,
+        `${docs.length} document(s) attached; automated analysis pending OCR`,
+        {
+          findings: docs.map((d) => ({
+            documentId: d.id,
+            finding:
+              'Document available for clinician review; automated analysis pending full OCR',
+          })),
+          compatibility: 0,
+        },
+        ['uploaded_documents'],
+        Date.now() - started
+      )
+    }
+
     const llm = await callLLMJson(
-      'You are a clinical imaging assistant. Describe clinical findings from available document metadata. Output JSON with findings array and compatibility score.',
+      'You are a clinical imaging/report analysis assistant. You are given the OCR-extracted text of uploaded clinical documents (radiology reports, lab reports, scanned notes). Extract the salient clinical findings and estimate how well they support the chief complaint. Output JSON: { "findings": [{ "documentId": string, "finding": string }], "compatibility": number (0-100) }.',
       JSON.stringify({
-        document_ids: context.uploadedDocumentIds,
         complaint: context.chiefComplaint,
+        documents: ocrDocs.map((d) => ({
+          documentId: d.id,
+          fileType: d.fileType,
+          ocr_text: (d.ocrText ?? '').slice(0, 4000),
+        })),
       })
     )
 
     const findings =
       (llm?.findings as unknown[] | undefined) ??
-      context.uploadedDocumentIds.map((id) => ({
-        documentId: id,
-        finding: 'Document available for clinician review; automated analysis pending full OCR',
+      ocrDocs.map((d) => ({
+        documentId: d.id,
+        finding: `OCR text available (${(d.ocrText ?? '').length} chars); review recommended`,
       }))
-    const compatibility = Number(llm?.compatibility ?? 55)
+    // With real OCR text present, default to a meaningful confidence rather than 0.
+    const compatibility = Number(llm?.compatibility ?? 60)
 
     return completeResult(
       'imaging',
       compatibility,
-      `Analyzed ${context.uploadedDocumentIds.length} uploaded document(s)`,
+      `Analyzed ${ocrDocs.length} document(s) with OCR text (of ${docs.length} attached)`,
       { findings, compatibility },
-      ['uploaded_documents'],
+      ['uploaded_documents', 'ocr_text'],
       Date.now() - started
     )
   } catch (error) {

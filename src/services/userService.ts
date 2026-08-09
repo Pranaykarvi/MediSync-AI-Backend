@@ -1,9 +1,10 @@
 import { repository } from '../db/repository'
 import * as auditService from './auditService'
+import { logger } from '../lib/logger'
 import { requireOrganizationId } from '../lib/requireOrganizationId'
 import * as provisioningService from './provisioningService'
 import { AppError } from '../middleware/errorHandler'
-import type { OrganizationMember } from '../types/org'
+import type { OrganizationMember, OrgRole } from '../types/org'
 
 export interface UserRecord {
   id: string
@@ -46,21 +47,19 @@ export async function getCurrentUser(userId: string): Promise<UserRecord> {
     return memberToUserRecord(memberRaw)
   }
 
+  // SECURITY: never fabricate an admin session. A clerk_user_id that is not a
+  // member of any organization has no access, in every environment.
   if (process.env.NODE_ENV === 'development') {
-    return {
-      id: userId,
-      clerkId: userId,
-      email: 'dev@medisync.space',
-      name: 'Dev User',
-      role: 'hospital_admin',
-      orgId: 'org-default',
-      isActive: true,
-      mustResetPassword: false,
-      createdAt: new Date().toISOString(),
-    }
+    logger.warn(
+      `DEV: clerk_user_id ${userId} not found in organization_members. ` +
+        `Run migrations and seed a test user via POST /org/members.`
+    )
   }
-
-  throw new AppError(404, 'User not found')
+  throw new AppError(
+    403,
+    'User not found in organization. Contact your administrator.',
+    'USER_NOT_IN_ORG'
+  )
 }
 
 export async function completePasswordReset(userId: string): Promise<UserRecord> {
@@ -99,13 +98,32 @@ export async function listUsers(organizationId?: string): Promise<UserRecord[]> 
   return results.filter((u): u is UserRecord => typeof u === 'object' && u !== null)
 }
 
-export async function inviteUser(email: string, role: string, actorId = 'system'): Promise<void> {
-  await auditService.log({
-    actorId,
-    actionType: 'user_invite',
-    entityType: 'user',
-    entityId: email,
-    description: role,
+/** Roles a hospital admin may invite (never another hospital_admin via invite). */
+const INVITABLE_ROLES: OrgRole[] = ['doctor', 'nurse', 'front_desk', 'community_health_worker']
+
+/**
+ * Invite a user to the organization. Previously a no-op audit stub; now
+ * delegates to the shared provisioning path (Clerk user + organization_members
+ * row + credentials email + platform audit), the same logic used by
+ * POST /org/members.
+ */
+export async function inviteUser(
+  email: string,
+  role: string,
+  organizationId?: string,
+  invitedByClerkId = 'system',
+  name?: string
+): Promise<{ clerkUserId: string; memberId: string }> {
+  const orgId = requireOrganizationId(organizationId)
+  if (!INVITABLE_ROLES.includes(role as OrgRole)) {
+    throw new AppError(400, `Invalid role: ${role}`, 'INVALID_ROLE')
+  }
+  return provisioningService.createInvitedMember({
+    email: email.trim().toLowerCase(),
+    role: role as OrgRole,
+    organizationId: orgId,
+    invitedByClerkId,
+    name,
   })
 }
 

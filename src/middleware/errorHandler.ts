@@ -42,6 +42,20 @@ export function errorHandler(
     return
   }
 
+  // Map raw Postgres/Supabase constraint violations to sensible HTTP codes,
+  // without leaking the underlying SQL detail to the client.
+  const pgCode = getPostgresErrorCode(err)
+  if (pgCode === '23505') {
+    logger.warn('Unique constraint violation', { code: pgCode })
+    res.status(409).json({ error: 'Resource already exists', code: 'CONFLICT' })
+    return
+  }
+  if (pgCode === '23503') {
+    logger.warn('Foreign key violation', { code: pgCode })
+    res.status(400).json({ error: 'Invalid reference', code: 'BAD_REFERENCE' })
+    return
+  }
+
   logger.error('Unhandled error', {
     error: err instanceof Error ? err.message : String(err),
     stack: err instanceof Error ? err.stack : undefined,
@@ -57,6 +71,14 @@ export function errorHandler(
           : String(err)
         : 'Something went wrong',
   })
+}
+
+function getPostgresErrorCode(err: unknown): string | undefined {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = (err as { code?: unknown }).code
+    if (typeof code === 'string') return code
+  }
+  return undefined
 }
 
 function getClerkErrorDetailsSafe(err: unknown): unknown {

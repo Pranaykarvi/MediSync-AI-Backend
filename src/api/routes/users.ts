@@ -48,8 +48,14 @@ router.post(
   '/invite',
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    await userService.inviteUser(req.body.email, req.body.role, actorId)
-    res.status(201).json({ message: 'Invite sent', email: req.body.email })
+    const member = await userService.inviteUser(
+      req.body.email,
+      req.body.role,
+      req.tenantOrgId,
+      actorId,
+      req.body.name
+    )
+    res.status(201).json({ message: 'Invite sent', email: req.body.email, ...member })
   })
 )
 

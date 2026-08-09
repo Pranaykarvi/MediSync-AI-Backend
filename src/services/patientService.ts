@@ -1,6 +1,7 @@
 import { repository, type PatientFilters } from '../db/repository'
 import { AppError } from '../middleware/errorHandler'
 import { requireOrganizationId } from '../lib/requireOrganizationId'
+import * as auditService from './auditService'
 import type { Patient } from '../types/patient'
 import type { Vitals, Case } from '../types/case'
 
@@ -81,20 +82,37 @@ export async function createPatient(
     registeredBy: actorId,
   }
   const created = await repository.createPatient(patient as unknown as Record<string, unknown>)
-  return isPatient(created) ? created : patient
+  const result = isPatient(created) ? created : patient
+  await auditService.log({
+    actorId,
+    actionType: 'patient_created',
+    entityType: 'patient',
+    entityId: result.id,
+    description: 'Patient record created',
+    organizationId,
+  })
+  return result
 }
 
 export async function updatePatient(
   id: string,
   updates: Partial<Patient>,
-  _actorId = 'system',
+  actorId = 'system',
   organizationId?: string
 ): Promise<Patient> {
-  requireOrganizationId(organizationId)
+  const orgId = requireOrganizationId(organizationId)
   const updated = await repository.updatePatient(id, updates as Record<string, unknown>, organizationId)
   if (!isPatient(updated)) {
     throw new AppError(404, 'Patient not found')
   }
+  await auditService.log({
+    actorId,
+    actionType: 'patient_updated',
+    entityType: 'patient',
+    entityId: id,
+    description: `Patient record updated (${Object.keys(updates).join(', ') || 'no fields'})`,
+    organizationId: orgId,
+  })
   return updated
 }
 

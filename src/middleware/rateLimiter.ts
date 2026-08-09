@@ -17,6 +17,27 @@ export const pipelineLimiter = rateLimit({
   legacyHeaders: false,
 })
 
+/**
+ * Per-organization pipeline limiter (Task D.3): max 10 analyses per minute per
+ * org, keyed by tenant org id (falls back to client IP if org is unresolved).
+ * Must run after attachTenantContext so req.tenantOrgId is populated.
+ */
+export const pipelineOrgLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  // This limiter runs after auth + attachTenantContext, so an org id is always
+  // present here; the 'no-org' bucket is an unreachable safety fallback.
+  keyGenerator: (req) =>
+    `org:${req.tenantOrgId || req.auth?.orgId || req.member?.organizationId || 'no-org'}`,
+  message: {
+    error: 'Pipeline rate limit exceeded',
+    message: 'Maximum 10 analyses per minute per organization.',
+    code: 'PIPELINE_RATE_LIMIT',
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+
 export const authLimiter = rateLimit({
   windowMs: 900_000,
   max: 20,

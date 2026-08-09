@@ -68,6 +68,21 @@ export function getRegionalPrevalence(state: string): string[] {
   return REGIONAL_PREVALENCE[state] ?? []
 }
 
+/**
+ * In-memory cache of the most recently refreshed outbreak data per state,
+ * populated by the refreshIDSPData cron job. REGIONAL_PREVALENCE itself is a
+ * static string[] map, so live outbreak alerts are cached separately here.
+ */
+const outbreakCache = new Map<string, { outbreaks: OutbreakAlert[]; refreshedAt: string }>()
+
+export function setCachedOutbreaks(state: string, outbreaks: OutbreakAlert[]): void {
+  outbreakCache.set(state, { outbreaks, refreshedAt: new Date().toISOString() })
+}
+
+export function getCachedOutbreaks(state: string): OutbreakAlert[] {
+  return outbreakCache.get(state)?.outbreaks ?? []
+}
+
 export async function fetchOutbreakData(
   state?: string,
   district?: string

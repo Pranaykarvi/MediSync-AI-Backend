@@ -61,17 +61,38 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
   return extractPdfTextFallback(buffer)
 }
 
-async function extractImageText(buffer: Buffer): Promise<string> {
-  const { createWorker } = await import('tesseract.js')
-  const worker = await createWorker('eng')
+const OCR_RETRY_DELAY_MS = 5000
+
+/**
+ * Run an async extraction, retrying once after a delay if it THROWS (transient
+ * failure — e.g. tesseract worker crash). Deterministic empty results are not
+ * retried. Task C.5.
+ */
+async function withOcrRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
   try {
-    const {
-      data: { text },
-    } = await worker.recognize(buffer)
-    return (text ?? '').trim()
-  } finally {
-    await worker.terminate()
+    return await fn()
+  } catch (err) {
+    logger.warn(`OCR ${label} failed, retrying in ${OCR_RETRY_DELAY_MS}ms`, {
+      error: err instanceof Error ? err.message : String(err),
+    })
+    await new Promise((resolve) => setTimeout(resolve, OCR_RETRY_DELAY_MS))
+    return fn()
   }
+}
+
+async function extractImageText(buffer: Buffer): Promise<string> {
+  return withOcrRetry('image/tesseract', async () => {
+    const { createWorker } = await import('tesseract.js')
+    const worker = await createWorker('eng')
+    try {
+      const {
+        data: { text },
+      } = await worker.recognize(buffer)
+      return (text ?? '').trim()
+    } finally {
+      await worker.terminate()
+    }
+  })
 }
 
 /**

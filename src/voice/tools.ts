@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger'
 import type { VoicePersonaId, VoiceToolName } from './types'
 
 /** Least-privilege tool map — enforced at runtime, not prompt-only. */
@@ -65,6 +66,13 @@ export function isToolAllowedForPersona(
 
 export function assertToolAccess(persona: VoicePersonaId, tool: VoiceToolName): void {
   if (!isToolAllowedForPersona(persona, tool)) {
+    // Security-relevant: a persona attempted a tool outside its least-privilege
+    // allow-list. Always log the attempt before rejecting.
+    logger.warn('Voice tool access denied', {
+      persona,
+      tool,
+      allowedTools: PERSONA_ALLOWED_TOOLS[persona],
+    })
     throw new Error(`Tool ${tool} is not permitted for persona ${persona}`)
   }
 }

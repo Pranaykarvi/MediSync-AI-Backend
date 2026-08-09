@@ -14,9 +14,21 @@ export interface AgentContext {
   labResults: LabResultData[]
   medications: string[]
   uploadedDocumentIds: string[]
+  /**
+   * Uploaded documents with their extracted OCR text (when available) so the
+   * imaging agent can reason over real document content instead of bare IDs.
+   */
+  uploadedDocuments: UploadedDocumentContext[]
   patientHistory: PatientHistoryData
   district: string
   state: string
+}
+
+export interface UploadedDocumentContext {
+  id: string
+  fileType: 'pdf' | 'image' | 'dicom'
+  ocrText?: string
+  ocrStatus?: 'pending' | 'complete' | 'failed' | 'skipped'
 }
 
 export interface VitalsData {

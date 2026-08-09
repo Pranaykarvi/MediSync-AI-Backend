@@ -13,7 +13,17 @@ export const CRITICAL_SAFETY_PATTERNS: Array<{ pattern: RegExp; label: string }>
   { pattern: /\b(preeclampsia|eclampsia|seizure).*(pregnant|pregnancy)\b/i, label: 'obstetric_red_flag' },
   { pattern: /\b(bleeding|contractions).*(pregnant|pregnancy|trimester)\b/i, label: 'obstetric_bleeding' },
   { pattern: /\bstroke\b/i, label: 'stroke_symptoms' },
+  // Richer FAST stroke phrasing (Task 2.6).
+  { pattern: /\bface\s+(is\s+)?drooping\b/i, label: 'stroke_symptoms' },
+  { pattern: /\barm\s+(is\s+)?(weak|numb)\b/i, label: 'stroke_symptoms' },
+  { pattern: /\b(can(?:'|no)?t\s+speak|slurred\s+speech)\b/i, label: 'stroke_symptoms' },
+  { pattern: /\bworst\s+headache\s+(of\s+my\s+life|ever)\b/i, label: 'stroke_symptoms' },
   { pattern: /\bheart\s+attack\b/i, label: 'heart_attack' },
+  // Pediatric emergencies (Task 2.6).
+  { pattern: /\b(child|baby|infant)\s+(is\s+)?(not\s+breathing|unconscious|turning\s+blue)\b/i, label: 'pediatric_emergency' },
+  { pattern: /\b(child|baby|infant).*(seizure|convulsion)\b/i, label: 'pediatric_emergency' },
+  // Sepsis red-flag combination: high fever + confusion (Task 2.6).
+  { pattern: /\bhigh\s+fever\b(?=.*\b(confus|disorient|not\s+urinat|can(?:'|no)?t\s+urinat)\w*)/i, label: 'sepsis' },
 ]
 
 export function checkSafetyInterrupt(

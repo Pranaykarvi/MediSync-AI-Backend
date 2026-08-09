@@ -6,7 +6,7 @@ export async function runTemporalAgent(context: AgentContext): Promise<AgentResu
   try {
     const history = context.patientHistory
     const llm = await callLLMJson(
-      'Analyze longitudinal patient history. Output JSON with disease_trajectory, historical_context, consistency_score (0-100).',
+      'Analyze longitudinal patient history. Output JSON with disease_trajectory, historical_context, consistency_score (0-100). If the timeline or current medications suggest the presentation could be a drug adverse effect or an alternative diagnosis not yet considered, also include suggested_adverse_effect (a short diagnosis name); otherwise omit it.',
       JSON.stringify({
         past_summaries: history.pastCaseSummaries,
         chronic_conditions: history.chronicConditions,
@@ -35,6 +35,14 @@ export async function runTemporalAgent(context: AgentContext): Promise<AgentResu
         ? rawContext
         : `Patient age ${history.age}, ${history.chronicConditions.length} chronic condition(s)`
 
+    // Surface a possible medication adverse-effect / alternative explanation so
+    // conflicts.ts (temporal_adverse_effect rule) can compare it against the
+    // hypothesis list. The rule reads suggested_adverse_effect / adverse_effect_diagnosis.
+    const suggestedAdverse =
+      (typeof llm?.suggested_adverse_effect === 'string' && llm.suggested_adverse_effect) ||
+      (typeof llm?.adverse_effect_diagnosis === 'string' && llm.adverse_effect_diagnosis) ||
+      undefined
+
     return completeResult(
       'temporal',
       consistency,
@@ -44,6 +52,7 @@ export async function runTemporalAgent(context: AgentContext): Promise<AgentResu
         historical_context: historicalContext,
         consistency_score: consistency,
         past_cases_reviewed: history.pastCaseSummaries.length,
+        ...(suggestedAdverse ? { suggested_adverse_effect: suggestedAdverse } : {}),
       },
       ['patient_history', 'prior_cases'],
       Date.now() - started
