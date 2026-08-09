@@ -2,10 +2,15 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { asyncHandler, AppError } from '../../middleware/errorHandler'
 import { validateBody } from '../../middleware/validate'
+import { requireRole } from '../../middleware/orgAuth'
 import { routeParam } from '../../lib/routeParams'
 import * as voiceService from '../../services/voiceService'
 
 const router = Router()
+
+// Roles permitted to open a clinician-facing Doctor Line session. Nurses and
+// hospital admins brief on patients too — not only doctors.
+const DOCTOR_LINE_ROLES = ['doctor', 'nurse', 'hospital_admin'] as const
 
 const startSessionSchema = z.object({
   persona: z.enum(['patient_intake', 'doctor_dictation', 'appointment_taker', 'doctor_line']),
@@ -46,8 +51,14 @@ router.post(
   validateBody(startSessionSchema),
   asyncHandler(async (req, res) => {
     const actorId = req.auth?.userId ?? 'system'
-    if (req.body.persona === 'doctor_line' && req.member?.role !== 'doctor') {
-      throw new AppError(403, 'The doctor_line persona is only available to doctors')
+    if (
+      req.body.persona === 'doctor_line' &&
+      !DOCTOR_LINE_ROLES.includes(req.member?.role as (typeof DOCTOR_LINE_ROLES)[number])
+    ) {
+      throw new AppError(
+        403,
+        'The doctor_line persona is only available to doctors, nurses, and hospital admins'
+      )
     }
     const session = await voiceService.createVoiceSession({
       persona: req.body.persona,
@@ -99,6 +110,14 @@ router.post(
         req.tenantOrgId
       )
     )
+  })
+)
+
+router.get(
+  '/preflight/:caseId',
+  requireRole('doctor', 'nurse', 'hospital_admin'),
+  asyncHandler(async (req, res) => {
+    res.json(await voiceService.getCasePreflight(routeParam(req.params.caseId), req.tenantOrgId))
   })
 )
 

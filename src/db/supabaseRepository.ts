@@ -87,6 +87,26 @@ const TELEMEDICINE_COLUMNS = [
   'recording_url', 'organization_id',
 ] as const
 
+const LAB_ORDER_COLUMNS = [
+  'case_id', 'organization_id', 'patient_id', 'ordered_by', 'ordered_via',
+  'tests', 'priority', 'status', 'notes', 'ordered_at', 'expected_by', 'resulted_at',
+] as const
+
+const WAITLIST_COLUMNS = [
+  'organization_id', 'patient_id', 'patient_name', 'patient_phone', 'specialty',
+  'preferred_doctor_id', 'urgency', 'added_at', 'notified_at', 'status', 'notes',
+] as const
+
+const PATIENT_FEEDBACK_COLUMNS = [
+  'organization_id', 'patient_id', 'appointment_id', 'doctor_id', 'rating',
+  'would_recommend', 'feedback_text', 'collected_via', 'reviewed_by_admin',
+] as const
+
+const CLINICAL_SCORE_COLUMNS = [
+  'case_id', 'organization_id', 'score_type', 'score_value', 'interpretation',
+  'components', 'calculated_by',
+] as const
+
 const RESEARCH_EXPORT_COLUMNS = [
   'requested_by', 'date_from', 'date_to', 'conditions', 'districts',
   'fields_included', 'export_format', 'record_count', 'status',
@@ -1626,6 +1646,139 @@ export class SupabaseRepository implements IRepository {
     const limit = filters?.limit ?? 20
     const { data, error } = await query.order('created_at', { ascending: false }).limit(limit)
     if (error) throw new Error(`listPatientConversationMemory: ${error.message}`)
+    return (data ?? []).map(rowToApi)
+  }
+
+  // ── Voice agent capability tables (migration 017) ──────────
+
+  async createLabOrder(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
+    const { data: row, error } = await this.db
+      .from('lab_orders')
+      .insert(apiToRow(data, LAB_ORDER_COLUMNS))
+      .select()
+      .single()
+    if (error) throw new Error(`createLabOrder: ${error.message}`)
+    return rowToApi(row)
+  }
+
+  async listLabOrders(filters: {
+    caseId?: string
+    organizationId?: string
+    status?: string
+    limit?: number
+  }): Promise<unknown[]> {
+    const orgId = requireOrganizationId(filters.organizationId)
+    let query = this.db.from('lab_orders').select('*').eq('organization_id', orgId)
+    if (filters.caseId && UUID_RE.test(filters.caseId)) {
+      query = query.eq('case_id', filters.caseId)
+    }
+    if (filters.status) query = query.eq('status', filters.status)
+    const { data, error } = await query
+      .order('ordered_at', { ascending: false })
+      .limit(filters.limit ?? 50)
+    if (error) throw new Error(`listLabOrders: ${error.message}`)
+    return (data ?? []).map(rowToApi)
+  }
+
+  async addToWaitlist(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
+    const { data: row, error } = await this.db
+      .from('appointment_waitlist')
+      .insert(apiToRow(data, WAITLIST_COLUMNS))
+      .select()
+      .single()
+    if (error) throw new Error(`addToWaitlist: ${error.message}`)
+    return rowToApi(row)
+  }
+
+  async listWaitlist(filters: {
+    organizationId?: string
+    specialty?: string
+    status?: string
+    limit?: number
+  }): Promise<unknown[]> {
+    const orgId = requireOrganizationId(filters.organizationId)
+    let query = this.db.from('appointment_waitlist').select('*').eq('organization_id', orgId)
+    if (filters.specialty) query = query.eq('specialty', filters.specialty)
+    if (filters.status) query = query.eq('status', filters.status)
+    const { data, error } = await query
+      .order('added_at', { ascending: true })
+      .limit(filters.limit ?? 50)
+    if (error) throw new Error(`listWaitlist: ${error.message}`)
+    return (data ?? []).map(rowToApi)
+  }
+
+  async updateWaitlistEntry(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null> {
+    const orgId = requireOrganizationId(organizationId)
+    const { data: row, error } = await this.db
+      .from('appointment_waitlist')
+      .update(apiToRow(data, WAITLIST_COLUMNS))
+      .eq('id', id)
+      .eq('organization_id', orgId)
+      .select()
+      .maybeSingle()
+    if (error) throw new Error(`updateWaitlistEntry: ${error.message}`)
+    return row ? rowToApi(row) : null
+  }
+
+  async createPatientFeedback(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
+    const { data: row, error } = await this.db
+      .from('patient_feedback')
+      .insert(apiToRow(data, PATIENT_FEEDBACK_COLUMNS))
+      .select()
+      .single()
+    if (error) throw new Error(`createPatientFeedback: ${error.message}`)
+    return rowToApi(row)
+  }
+
+  async createClinicalScore(data: Record<string, unknown>): Promise<unknown> {
+    requireOrganizationId(data.organizationId as string | undefined)
+    const { data: row, error } = await this.db
+      .from('clinical_scores')
+      .insert(apiToRow(data, CLINICAL_SCORE_COLUMNS))
+      .select()
+      .single()
+    if (error) throw new Error(`createClinicalScore: ${error.message}`)
+    return rowToApi(row)
+  }
+
+  async listClinicalScores(filters: {
+    caseId?: string
+    organizationId?: string
+    limit?: number
+  }): Promise<unknown[]> {
+    const orgId = requireOrganizationId(filters.organizationId)
+    let query = this.db.from('clinical_scores').select('*').eq('organization_id', orgId)
+    if (filters.caseId && UUID_RE.test(filters.caseId)) {
+      query = query.eq('case_id', filters.caseId)
+    }
+    const { data, error } = await query
+      .order('calculated_at', { ascending: false })
+      .limit(filters.limit ?? 50)
+    if (error) throw new Error(`listClinicalScores: ${error.message}`)
+    return (data ?? []).map(rowToApi)
+  }
+
+  async listSoapTemplates(filters?: {
+    organizationId?: string
+    templateName?: string
+  }): Promise<unknown[]> {
+    // System templates have a null organization_id and are visible to all orgs.
+    let query = this.db.from('soap_templates').select('*')
+    if (filters?.organizationId) {
+      query = query.or(
+        `organization_id.eq.${filters.organizationId},is_system_template.eq.true`
+      )
+    }
+    if (filters?.templateName) query = query.ilike('template_name', `%${filters.templateName}%`)
+    const { data, error } = await query.order('template_name', { ascending: true }).limit(100)
+    if (error) throw new Error(`listSoapTemplates: ${error.message}`)
     return (data ?? []).map(rowToApi)
   }
 }

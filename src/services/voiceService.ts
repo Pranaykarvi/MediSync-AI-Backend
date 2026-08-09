@@ -8,13 +8,106 @@ import { getPersonaConfig } from '../voice/personas'
 import { normalizeVoiceLanguage } from '../voice/languages'
 import { ultravoxProvider } from '../voice/providers/ultravoxProvider'
 import * as caseService from './caseService'
+import * as voiceOps from './voiceOpsService'
 import { finalizeVoiceSessionMemory, loadMemoryContextForSession } from './memoryService'
+import { buildClinicalContext } from '../voice/contextBuilder'
+import type { Alert } from '../types/alert'
 import type {
   SessionContext,
   TranscriptChunk,
+  VoicePersonaConfig,
   VoicePersonaId,
   VoiceSessionRecord,
 } from '../voice/types'
+
+/**
+ * Personas that brief a clinician about a specific case. For these, when a
+ * caseId is supplied we prefetch the clinical picture and inject it into the
+ * Ultravox system prompt (see buildCaseContextBlock).
+ */
+const CASE_CONTEXT_PERSONAS: ReadonlySet<VoicePersonaId> = new Set([
+  'doctor_line',
+  'doctor_dictation',
+])
+
+/**
+ * Prefetch the full clinical picture for a case and render it as a system-prompt
+ * context block. Best-effort: never throws — if any fetch fails the call still
+ * proceeds with the base prompt (the agent can fall back to its tools).
+ */
+async function buildCaseContextBlock(
+  caseId: string,
+  organizationId?: string
+): Promise<string | null> {
+  try {
+    // The case load must come first — alerts/events/prescriptions all key off
+    // the caseId and patientId it returns.
+    const caseData = await caseService.getCase(caseId, organizationId)
+    if (!caseData) return null
+
+    const { getPatientTimeline } = await import('./healthRecordService')
+    const { listPrescriptions } = await import('./prescriptionService')
+
+    const [alertsRaw, recentEvents, prescriptions] = await Promise.all([
+      caseService.getCaseAlerts(caseId, organizationId).catch(() => [] as unknown[]),
+      caseData.patientId && organizationId
+        ? getPatientTimeline(caseData.patientId, organizationId, { limit: 10 }).catch(() => [])
+        : Promise.resolve([]),
+      listPrescriptions({ status: 'active' }, organizationId).catch(() => []),
+    ])
+
+    const alerts = alertsRaw as Alert[]
+    const casePrescriptions = prescriptions.filter((rx) => rx.caseId === caseId)
+
+    const block = buildClinicalContext({
+      patient: {
+        name: caseData.patientName,
+        language: caseData.language,
+      },
+      case: {
+        id: caseData.id,
+        chiefComplaint: caseData.chiefComplaint,
+        triageLevel: caseData.triageLevel,
+        status: caseData.status,
+        department: caseData.department,
+      },
+      differential: caseData.differential ?? [],
+      recentEvents,
+      documents: (caseData.uploadedDocuments ?? []).map((d) => ({
+        name: d.fileName,
+        type: d.fileType,
+        ocrText: d.ocrText?.slice(0, 500),
+        uploadedAt: d.uploadedAt,
+      })),
+      activeAlerts: alerts.map((a) => ({
+        type: a.type,
+        message: a.message,
+        severity: a.severity,
+      })),
+      medications: casePrescriptions.flatMap((rx) =>
+        (rx.drugs ?? []).map((drug) => ({
+          name: drug.brandName || drug.genericName,
+          dosage: drug.dosage,
+          frequency: drug.frequency,
+        }))
+      ),
+      labResults: (caseData.labResults ?? []).map((l) => ({
+        name: l.name,
+        value: l.value,
+        unit: l.unit,
+        status: l.status,
+      })),
+    })
+
+    return block
+  } catch (err) {
+    logger.warn('Failed to build clinical context block for voice session', {
+      caseId,
+      err: err instanceof Error ? err.message : String(err),
+    })
+    return null
+  }
+}
 
 function rowToSession(row: Record<string, unknown>): VoiceSessionRecord {
   return {
@@ -67,7 +160,25 @@ export async function createVoiceSession(params: {
     })
   }
 
-  const callSession = await ultravoxProvider.createCall(persona, ctx)
+  // For case-briefing personas, prefetch the clinical picture and inject it into
+  // the system prompt so the agent opens the call already knowing the case.
+  let personaForCall: VoicePersonaConfig = persona
+  if (params.caseId && CASE_CONTEXT_PERSONAS.has(params.persona)) {
+    const contextBlock = await buildCaseContextBlock(params.caseId, ctx.organizationId)
+    const sections = [persona.systemPrompt]
+    if (contextBlock) {
+      sections.push('=== CURRENT PATIENT CONTEXT ===', contextBlock)
+    }
+    if (memoryContext) {
+      sections.push('=== PATIENT MEMORY (past sessions) ===', memoryContext)
+    }
+    if (sections.length > 1) {
+      // Clone — never mutate the shared VOICE_PERSONAS singleton.
+      personaForCall = { ...persona, systemPrompt: sections.join('\n\n') }
+    }
+  }
+
+  const callSession = await ultravoxProvider.createCall(personaForCall, ctx)
 
   logger.info('Voice session created', {
     persona: params.persona,
@@ -115,6 +226,92 @@ export async function createVoiceSession(params: {
   }
 
   return created
+}
+
+export interface VoiceCasePreflight {
+  patient: { name: string; age: number | null; sex: string | null; language: string | null }
+  case: {
+    id: string
+    chiefComplaint: string
+    triage: string
+    status: string
+    department: string
+  }
+  alerts: Array<{ type: string; message: string; severity: string }>
+  differential: Array<{ name: string; confidence: number; icdCode: string }>
+  recentEvents: Array<{ type: string; summary: string; date: string }>
+  clinicalScores: Array<{ scoreType: string; scoreValue: number; interpretation: string }>
+  labOrders: Array<{ tests: string[]; priority: string; status: string; orderedAt: string }>
+}
+
+/**
+ * Read-only snapshot the frontend fetches BEFORE starting a voice call, so the
+ * call panel can render the patient context alongside the live conversation.
+ * Mirrors the data that buildCaseContextBlock injects into the agent's prompt.
+ */
+export async function getCasePreflight(
+  caseId: string,
+  organizationId?: string
+): Promise<VoiceCasePreflight> {
+  const caseData = await caseService.getCase(caseId, organizationId)
+  if (!caseData) throw new AppError(404, 'Case not found')
+
+  const { getPatientTimeline } = await import('./healthRecordService')
+  const { getPatient } = await import('./patientService')
+
+  const [alertsRaw, recentEvents, patient, scores, labOrders] = await Promise.all([
+    caseService.getCaseAlerts(caseId, organizationId).catch(() => [] as unknown[]),
+    caseData.patientId && organizationId
+      ? getPatientTimeline(caseData.patientId, organizationId, { limit: 5 }).catch(() => [])
+      : Promise.resolve([]),
+    caseData.patientId
+      ? getPatient(caseData.patientId, organizationId).catch(() => null)
+      : Promise.resolve(null),
+    voiceOps.listClinicalScores(caseId, organizationId).catch(() => []),
+    voiceOps.listLabOrders(caseId, organizationId).catch(() => []),
+  ])
+
+  return {
+    patient: {
+      name: patient?.name ?? caseData.patientName ?? 'Unknown',
+      age: patient?.age ?? null,
+      sex: patient?.gender ?? null,
+      language: patient?.language ?? caseData.language ?? null,
+    },
+    case: {
+      id: caseData.id,
+      chiefComplaint: caseData.chiefComplaint,
+      triage: caseData.triageLevel,
+      status: caseData.status,
+      department: caseData.department,
+    },
+    alerts: (alertsRaw as Alert[]).map((a) => ({
+      type: a.type,
+      message: a.message,
+      severity: a.severity,
+    })),
+    differential: (caseData.differential ?? []).slice(0, 3).map((d) => ({
+      name: d.diagnosisName,
+      confidence: d.confidence,
+      icdCode: d.icdCode,
+    })),
+    recentEvents: recentEvents.slice(0, 5).map((e) => ({
+      type: e.eventType,
+      summary: e.summary ?? '',
+      date: e.recordedAt,
+    })),
+    clinicalScores: scores.map((s) => ({
+      scoreType: String(s.scoreType ?? ''),
+      scoreValue: Number(s.scoreValue ?? 0),
+      interpretation: String(s.interpretation ?? ''),
+    })),
+    labOrders: labOrders.map((o) => ({
+      tests: Array.isArray(o.tests) ? (o.tests as unknown[]).map(String) : [],
+      priority: String(o.priority ?? 'routine'),
+      status: String(o.status ?? 'pending'),
+      orderedAt: String(o.orderedAt ?? ''),
+    })),
+  }
 }
 
 export async function getVoiceSession(id: string, organizationId?: string): Promise<VoiceSessionRecord> {

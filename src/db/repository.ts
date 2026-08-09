@@ -270,6 +270,38 @@ export interface IRepository {
   }): Promise<unknown[]>
   getReceptionQueueById(id: string, organizationId?: string): Promise<unknown | null>
 
+  // Voice agent capability tables (migration 017)
+  createLabOrder(data: Record<string, unknown>): Promise<unknown>
+  listLabOrders(filters: {
+    caseId?: string
+    organizationId?: string
+    status?: string
+    limit?: number
+  }): Promise<unknown[]>
+  addToWaitlist(data: Record<string, unknown>): Promise<unknown>
+  listWaitlist(filters: {
+    organizationId?: string
+    specialty?: string
+    status?: string
+    limit?: number
+  }): Promise<unknown[]>
+  updateWaitlistEntry(
+    id: string,
+    data: Record<string, unknown>,
+    organizationId?: string
+  ): Promise<unknown | null>
+  createPatientFeedback(data: Record<string, unknown>): Promise<unknown>
+  createClinicalScore(data: Record<string, unknown>): Promise<unknown>
+  listClinicalScores(filters: {
+    caseId?: string
+    organizationId?: string
+    limit?: number
+  }): Promise<unknown[]>
+  listSoapTemplates(filters?: {
+    organizationId?: string
+    templateName?: string
+  }): Promise<unknown[]>
+
   writePlatformAudit(entry: {
     actorClerkId: string
     actionType: string

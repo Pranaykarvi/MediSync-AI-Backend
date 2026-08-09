@@ -23,7 +23,19 @@ import { triggerPipelineReanalysisHandler } from './handlers/triggerPipelineRean
 import { getAgentConsensusDetailHandler } from './handlers/getAgentConsensusDetail'
 import { updateReceptionQueueHandler } from './handlers/updateReceptionQueue'
 import { listActiveAlertsForCase } from './handlers/shared'
+import * as aarogyaTools from './handlers/aarogyaTools'
+import * as doctorLineTools from './handlers/doctorLineTools'
+import * as setuTools from './handlers/setuTools'
+import * as scribeTools from './handlers/scribeTools'
+import type { ClinicalScoreType } from './clinical/clinicalScores'
 import { logger } from '../lib/logger'
+
+const asStr = (v: unknown): string | undefined => (v == null ? undefined : String(v))
+const asStrArr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : [])
+const asNum = (v: unknown): number | undefined => (v == null ? undefined : Number(v))
+const asBool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined)
+const asObj = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined
 
 const IST = 'Asia/Kolkata'
 
@@ -598,6 +610,322 @@ Respond with JSON only. Be concise and factual. Flag any allergy or interaction 
       )
       return { result: spoken }
     }
+
+    // ── Aarogya (patient_intake) upgrade ──
+    case 'lookupReturningPatient':
+      return {
+        result: await aarogyaTools.lookupReturningPatientHandler(
+          { name: asStr(args.name), abhaId: asStr(args.abhaId), patientId: asStr(args.patientId) },
+          ctx,
+          session
+        ),
+      }
+    case 'symptomDeepDive':
+      return {
+        result: await aarogyaTools.symptomDeepDiveHandler({ symptom: String(args.symptom ?? '') }),
+      }
+    case 'calculateSymptomRiskScore':
+      return {
+        result: await aarogyaTools.calculateSymptomRiskScoreHandler(
+          { symptoms: asStrArr(args.symptoms), durationDays: asNum(args.durationDays), painSeverity: asNum(args.painSeverity) },
+          ctx,
+          session
+        ),
+      }
+    case 'captureVitalsFromPatient':
+      return {
+        result: await aarogyaTools.captureVitalsFromPatientHandler(
+          {
+            patientId: asStr(args.patientId),
+            bloodPressure: asStr(args.bloodPressure),
+            temperature: asStr(args.temperature),
+            spo2: asStr(args.spo2),
+            pulse: asStr(args.pulse),
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'detectLanguageAndSwitch':
+      return {
+        result: await aarogyaTools.detectLanguageAndSwitchHandler(
+          { detectedLanguage: String(args.detectedLanguage ?? '') },
+          ctx,
+          session
+        ),
+      }
+    case 'scheduleFollowUp':
+      return {
+        result: await aarogyaTools.scheduleFollowUpHandler(
+          { days: Number(args.days ?? 0), reason: asStr(args.reason), patientId: asStr(args.patientId) },
+          ctx,
+          session
+        ),
+      }
+    case 'collectInsuranceDetails':
+      return {
+        result: await aarogyaTools.collectInsuranceDetailsHandler(
+          {
+            patientId: asStr(args.patientId),
+            schemeName: asStr(args.schemeName),
+            policyNumber: asStr(args.policyNumber),
+            abhaId: asStr(args.abhaId),
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'sendIntakeSummaryToDoctor':
+      return { result: await aarogyaTools.sendIntakeSummaryToDoctorHandler({}, ctx, session) }
+
+    // ── Doctor Line upgrade ──
+    case 'compareDifferentialWithGuidelines':
+      return {
+        result: await doctorLineTools.compareDifferentialWithGuidelinesHandler(
+          { diagnosisName: String(args.diagnosisName ?? ''), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'calculateClinicalScores':
+      return {
+        result: await doctorLineTools.calculateClinicalScoresHandler(
+          { scoreType: String(args.scoreType ?? '') as ClinicalScoreType, caseId: asStr(args.caseId), data: asObj(args.data) },
+          ctx,
+          session
+        ),
+      }
+    case 'checkDrugInteractions':
+      return {
+        result: await doctorLineTools.checkDrugInteractionsHandler(
+          { drugs: asStrArr(args.drugs), includeCurrentMeds: asBool(args.includeCurrentMeds), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'orderLabsVoice':
+      return {
+        result: await doctorLineTools.orderLabsVoiceHandler(
+          {
+            tests: asStrArr(args.tests),
+            priority: ['stat', 'urgent', 'routine'].includes(String(args.priority))
+              ? (String(args.priority) as 'stat' | 'urgent' | 'routine')
+              : undefined,
+            caseId: asStr(args.caseId),
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'generateReferralNote':
+      return {
+        result: await doctorLineTools.generateReferralNoteHandler(
+          { specialistType: String(args.specialistType ?? ''), reason: String(args.reason ?? ''), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'getComparativeCases':
+      return {
+        result: await doctorLineTools.getComparativeCasesHandler(
+          { diagnosisName: String(args.diagnosisName ?? '') },
+          ctx,
+          session
+        ),
+      }
+    case 'setFollowUpReminder':
+      return {
+        result: await doctorLineTools.setFollowUpReminderHandler(
+          { days: Number(args.days ?? 0), note: asStr(args.note), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'escalateToICU':
+      return {
+        result: await doctorLineTools.escalateToICUHandler(
+          { reason: String(args.reason ?? ''), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'getPeerConsultation':
+      return {
+        result: await doctorLineTools.getPeerConsultationHandler(
+          { specialty: String(args.specialty ?? ''), question: String(args.question ?? '') },
+          ctx,
+          session
+        ),
+      }
+    case 'summarizePreviousAdmissions':
+      return {
+        result: await doctorLineTools.summarizePreviousAdmissionsHandler(
+          { patientId: asStr(args.patientId) },
+          ctx,
+          session
+        ),
+      }
+
+    // ── Setu (appointment_taker) upgrade ──
+    case 'intelligentSpecialtyRouting':
+      return {
+        result: await setuTools.intelligentSpecialtyRoutingHandler(
+          { symptoms: String(args.symptoms ?? '') },
+          ctx,
+          session
+        ),
+      }
+    case 'checkWaitlistAndNotify':
+      return {
+        result: await setuTools.checkWaitlistAndNotifyHandler(
+          {
+            specialty: String(args.specialty ?? ''),
+            patientId: asStr(args.patientId),
+            patientName: asStr(args.patientName),
+            patientPhone: asStr(args.patientPhone),
+            urgency: asStr(args.urgency),
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'sendAppointmentReminders':
+      return {
+        result: await setuTools.sendAppointmentRemindersHandler(
+          { appointmentId: String(args.appointmentId ?? '') },
+          ctx,
+          session
+        ),
+      }
+    case 'collectPreAppointmentInfo':
+      return {
+        result: await setuTools.collectPreAppointmentInfoHandler(
+          {
+            appointmentId: asStr(args.appointmentId),
+            reasonForVisit: asStr(args.reasonForVisit),
+            durationOfSymptoms: asStr(args.durationOfSymptoms),
+            visitType: asStr(args.visitType),
+            specialNeeds: asStr(args.specialNeeds),
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'manageFamilyBookings':
+      return {
+        result: await setuTools.manageFamilyBookingsHandler(
+          { primaryPatientId: asStr(args.primaryPatientId), familyMembers: asStrArr(args.familyMembers), specialty: asStr(args.specialty) },
+          ctx,
+          session
+        ),
+      }
+    case 'handleEmergencyReferral':
+      return {
+        result: await setuTools.handleEmergencyReferralHandler(
+          {
+            patientId: asStr(args.patientId),
+            patientName: asStr(args.patientName),
+            specialty: String(args.specialty ?? ''),
+            reason: String(args.reason ?? ''),
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'patientFeedbackCollection':
+      return {
+        result: await setuTools.patientFeedbackCollectionHandler(
+          {
+            appointmentId: asStr(args.appointmentId),
+            rating: asNum(args.rating),
+            wouldRecommend: asBool(args.wouldRecommend),
+            feedbackText: asStr(args.feedbackText),
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'insuranceAndSchemeVerification':
+      return {
+        result: await setuTools.insuranceAndSchemeVerificationHandler(
+          { patientId: asStr(args.patientId), specialty: asStr(args.specialty) },
+          ctx,
+          session
+        ),
+      }
+
+    // ── MediSync Scribe (doctor_dictation) upgrade ──
+    case 'generateDifferentialFromSOAP':
+      return {
+        result: await scribeTools.generateDifferentialFromSOAPHandler(
+          { soapContent: asStr(args.soapContent), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'autoPopulateFromPatientRecord':
+      return {
+        result: await scribeTools.autoPopulateFromPatientRecordHandler(
+          {
+            patientId: asStr(args.patientId),
+            section: String(args.section ?? 'past_medical_history') as
+              | 'past_medical_history'
+              | 'allergies'
+              | 'family_history'
+              | 'social_history'
+              | 'medications',
+          },
+          ctx,
+          session
+        ),
+      }
+    case 'drugDoseNormalization':
+      return {
+        result: await scribeTools.drugDoseNormalizationHandler({ drugMention: String(args.drugMention ?? '') }),
+      }
+    case 'generatePrescriptionFromSOAP':
+      return {
+        result: await scribeTools.generatePrescriptionFromSOAPHandler(
+          { soapContent: asStr(args.soapContent), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'icdCodeSuggestion':
+      return {
+        result: await scribeTools.icdCodeSuggestionHandler({ assessmentText: String(args.assessmentText ?? '') }),
+      }
+    case 'labResultDocumentation':
+      return {
+        result: await scribeTools.labResultDocumentationHandler(
+          { labResults: String(args.labResults ?? ''), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'vitalSignsDocumentation':
+      return {
+        result: await scribeTools.vitalSignsDocumentationHandler(
+          { vitalsText: String(args.vitalsText ?? ''), caseId: asStr(args.caseId) },
+          ctx,
+          session
+        ),
+      }
+    case 'generateDischargeNote':
+      return {
+        result: await scribeTools.generateDischargeNoteHandler({ caseId: asStr(args.caseId) }, ctx, session),
+      }
+    case 'translateNoteSection':
+      return {
+        result: await scribeTools.translateNoteSectionHandler({
+          text: String(args.text ?? ''),
+          targetLanguage: String(args.targetLanguage ?? 'Hindi'),
+        }),
+      }
+    case 'smartTemplates':
+      return {
+        result: await scribeTools.smartTemplatesHandler({ caseType: String(args.caseType ?? '') }, ctx, session),
+      }
 
     default:
       throw new Error(`Unhandled tool: ${tool}`)

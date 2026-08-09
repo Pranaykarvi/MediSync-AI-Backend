@@ -13,6 +13,7 @@ export type AppRoute =
   | '/app/alerts'
   | '/app/prescriptions'
   | '/app/telemedicine'
+  | '/app/voice'
   | '/app/operations'
   | '/app/community-health'
   | '/app/analytics'
@@ -80,6 +81,15 @@ const MATRIX: Record<AppRoute, Record<OrgRole, AccessLevel>> = {
     nurse: 'no',
     front_desk: 'limited',
     community_health_worker: 'no',
+  },
+  '/app/voice': {
+    // Every clinical role gets a dedicated voice agent (Doctor Line, Setu,
+    // Aarogya, Scribe). Persona-level restrictions are enforced in the route.
+    hospital_admin: 'yes',
+    doctor: 'yes',
+    nurse: 'yes',
+    front_desk: 'yes',
+    community_health_worker: 'yes',
   },
   '/app/operations': {
     hospital_admin: 'yes',
@@ -179,7 +189,7 @@ export function apiPathToAppRoute(apiPath: string): AppRoute {
   if (path.startsWith('/analytics')) return '/app/analytics'
   if (path.startsWith('/audit')) return '/app/audit-log'
   if (path.startsWith('/research')) return '/app/research'
-  if (path.startsWith('/voice')) return '/app/telemedicine'
+  if (path.startsWith('/voice')) return '/app/voice'
 
   return '/app/dashboard'
 }
