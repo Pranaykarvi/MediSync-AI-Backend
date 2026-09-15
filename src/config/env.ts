@@ -69,24 +69,50 @@ const PRODUCTION_REQUIRED_VARS = [
   'OPENAI_API_KEY',
 ] as const
 
+/**
+ * Optional integrations that degrade gracefully when unconfigured. We warn at
+ * startup (rather than failing) so operators can see exactly which features are
+ * running in fallback mode instead of debugging a silent no-op later. A value
+ * counts as "unconfigured" when it is empty or an obvious placeholder.
+ */
+const OPTIONAL_SERVICE_VARS: Array<{ key: string; feature: string }> = [
+  { key: 'ULTRAVOX_API_KEY', feature: 'voice agents (Aarogya intake, Doctor Line)' },
+  { key: 'PINECONE_API_KEY', feature: 'clinical knowledge retrieval / patient vault search' },
+  { key: 'CLERK_SECRET_KEY', feature: 'authentication' },
+  { key: 'RESEND_API_KEY', feature: 'email notifications' },
+  { key: 'TWILIO_ACCOUNT_SID', feature: 'SMS / WhatsApp notifications' },
+  { key: 'IDSP_API_KEY', feature: 'live outbreak surveillance (falls back to static priors)' },
+  { key: 'ABDM_CLIENT_ID', feature: 'ABHA / ABDM health-record linkage' },
+]
+
+function isUnconfigured(value: string | undefined): boolean {
+  if (!value || value.trim() === '') return true
+  return /^(your[-_]|changeme|change-me|placeholder|xxx|\.\.\.|AC\.\.\.)/i.test(value.trim())
+}
+
 export function validateEnv(): void {
   const nodeEnv = env.NODE_ENV
   const missing = PRODUCTION_REQUIRED_VARS.filter((key) => !process.env[key])
 
-  if (missing.length === 0) {
-    return
-  }
-
-  if (nodeEnv === 'production') {
-    console.error(
-      `Missing required environment variables for production: ${missing.join(', ')}`
+  if (missing.length > 0) {
+    if (nodeEnv === 'production') {
+      console.error(
+        `Missing required environment variables for production: ${missing.join(', ')}`
+      )
+      process.exit(1)
+    }
+    console.warn(
+      `[dev] Optional services not configured (${missing.join(', ')}). Using in-memory fallbacks where available.`
     )
-    process.exit(1)
   }
 
-  console.warn(
-    `[dev] Optional services not configured (${missing.join(', ')}). Using in-memory fallbacks where available.`
-  )
+  const degraded = OPTIONAL_SERVICE_VARS.filter(({ key }) => isUnconfigured(process.env[key]))
+  if (degraded.length > 0) {
+    console.warn('⚠️  Some integrations are unconfigured — the following features run in fallback/degraded mode:')
+    for (const { key, feature } of degraded) {
+      console.warn(`   • ${key} missing → ${feature}`)
+    }
+  }
 }
 
 export function isProduction(): boolean {

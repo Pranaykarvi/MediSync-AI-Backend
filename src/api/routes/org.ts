@@ -6,6 +6,7 @@ import { routeParam } from '../../lib/routeParams'
 import { repository } from '../../db/repository'
 import * as provisioningService from '../../services/provisioningService'
 import * as platformAuditService from '../../services/platformAuditService'
+import { getThresholdConfig, setTargetFlagRate } from '../../services/crdlThresholdService'
 import type { OrganizationMember } from '../../types/org'
 
 const router = Router()
@@ -108,6 +109,49 @@ router.post(
       organizationId: orgId,
     })
     res.json({ message: 'Invite resent' })
+  })
+)
+
+// ── CRDL adaptive RDS debate threshold ──────────────────────────────────────
+// Org is taken from the authenticated member (req.member), not a URL param, per
+// this repo's tenant-isolation model. Both routes are hospital_admin-only (the
+// whole org router is gated by requireHospitalAdmin above).
+
+const targetFlagRateSchema = z.object({
+  targetFlagRate: z.number().min(0.01).max(0.5),
+})
+
+// GET /api/v1/org/crdl-threshold — current threshold config for the admin card.
+router.get(
+  '/crdl-threshold',
+  asyncHandler(async (req, res) => {
+    const orgId = req.member!.organizationId
+    const config = await getThresholdConfig(orgId)
+    if (!config) {
+      throw new AppError(404, 'Organisation not found')
+    }
+    res.json(config)
+  })
+)
+
+// PATCH /api/v1/org/crdl-threshold — set custom target flag rate (Enterprise);
+// recalibrates immediately and returns the updated config.
+router.patch(
+  '/crdl-threshold',
+  asyncHandler(async (req, res) => {
+    const parsed = targetFlagRateSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'targetFlagRate must be a number between 0.01 and 0.50',
+        details: parsed.error.flatten(),
+      })
+      return
+    }
+
+    const orgId = req.member!.organizationId
+    await setTargetFlagRate(orgId, parsed.data.targetFlagRate)
+    const config = await getThresholdConfig(orgId)
+    res.json(config)
   })
 )
 

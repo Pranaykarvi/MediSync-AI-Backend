@@ -19,6 +19,7 @@ import type { Patient } from '../types/patient'
 import type { Alert } from '../types/alert'
 import type { AgentContext, AgentResult, UploadedDocumentContext, VitalsData } from './types'
 import * as auditService from '../services/auditService'
+import { shouldTriggerDebate, saveRDSAndRecalibrate } from '../services/crdlThresholdService'
 import {
   createBlackboard,
   getCompletedAgentIds,
@@ -429,12 +430,20 @@ async function runPipelineInner(caseId: string, organizationId?: string): Promis
   await repository.setPipelineJob(caseId, { status: 'running', startedAt: pipelineStarted })
 
   let pipelineRunId: string | null = null
+  // repository.updateCase enforces tenant scoping and THROWS if organizationId
+  // is absent. runPipeline may be invoked with organizationId undefined (e.g.
+  // background retriggers), so resolve the definitive org from the loaded case
+  // and thread it through every updateCase call below — otherwise the first
+  // updateCase raises TENANT_ISOLATION_VIOLATION and the whole run fails.
+  let resolvedOrgId = organizationId
 
   try {
     const caseRaw = await repository.getCaseById(caseId, organizationId)
     if (!isCase(caseRaw)) {
       throw new Error(`Case ${caseId} not found`)
     }
+    resolvedOrgId =
+      organizationId ?? (caseRaw as Case & { organizationId?: string }).organizationId
 
     const context = await buildContext(caseRaw)
 
@@ -458,27 +467,38 @@ async function runPipelineInner(caseId: string, organizationId?: string): Promis
       })
       existingRun = created
       board = createBlackboard(caseId, created.id)
-      seedBlackboardContext(board, context)
     } else if (!board) {
       board = createBlackboard(caseId, existingRun.id)
-      seedBlackboardContext(board, context)
     }
+
+    // ALWAYS (re)seed the agent context. restoreBlackboard only carries prior
+    // agent RESULTS from the persisted trace — not agent_context. A run that
+    // crashed before its first checkpoint persists an empty trace ({}), so on
+    // resume the board would have no agent_context and EVERY agent would fail
+    // with "agent_context missing from blackboard", producing an empty
+    // differential. Re-seeding is idempotent (reads return the latest value) and
+    // does not affect the completed-agent skip set below.
+    seedBlackboardContext(board, context)
 
     pipelineRunId = existingRun.id
     const skipAgents = getCompletedAgentIds(board)
 
-    await repository.updateCase(caseId, {
-      pipelineStatus: 'running',
-      agentOutputs: AGENT_IDS.map((agentId) => ({
-        agentId,
-        status: skipAgents.has(agentId) ? 'complete' : 'running',
-        confidence: 0,
-        summary: skipAgents.has(agentId) ? 'Resumed from prior run' : 'Processing...',
-        rawOutput: {},
-        sourcesUsed: [],
-        startedAt: pipelineStarted,
-      })),
-    })
+    await repository.updateCase(
+      caseId,
+      {
+        pipelineStatus: 'running',
+        agentOutputs: AGENT_IDS.map((agentId) => ({
+          agentId,
+          status: skipAgents.has(agentId) ? 'complete' : 'running',
+          confidence: 0,
+          summary: skipAgents.has(agentId) ? 'Resumed from prior run' : 'Processing...',
+          rawOutput: {},
+          sourcesUsed: [],
+          startedAt: pipelineStarted,
+        })),
+      },
+      resolvedOrgId
+    )
 
     const resultsMap = await runRegistryPipeline(board, skipAgents, async () => {
       if (!pipelineRunId) return
@@ -534,20 +554,52 @@ async function runPipelineInner(caseId: string, organizationId?: string): Promis
     const agreement = computeAgreement(agentResults, debatedConflicts)
     const agentOutputs = agentResults.map(resultToOutput)
 
-    const top = differential[0]
-    await repository.updateCase(caseId, {
-      pipelineStatus: 'complete',
-      status: 'pending_review',
-      agentOutputs,
-      differential,
-      agentConflicts: debatedConflicts,
-      interAgentAgreement: agreement,
-    })
+    // ── CRDL adaptive debate threshold (Task 3, scaffold: observe + record) ──
+    // The existing conflict debate above (detectConflicts / runDebatesForConflicts)
+    // is deliberately left unchanged. Here we derive the case-level Reasoning
+    // Divergence Score from the inter-agent agreement and evaluate the per-org
+    // adaptive threshold for observability + calibration only — it does not gate
+    // the debate (agreement is computed FROM the debate output, so the RDS is only
+    // available afterwards). NOTE: computeAgreement returns a 0-1 fraction, so
+    // rdsScore = 1 - agreement (0 = perfect agreement, 1 = maximum divergence).
+    const rdsScore = 1 - agreement
+    const agentsCompleted = agentResults.filter((r) => r.status === 'complete').length
+    const crdlDecision = resolvedOrgId
+      ? await shouldTriggerDebate(rdsScore, resolvedOrgId)
+      : null
+    if (crdlDecision) {
+      logger.info('CRDL debate gate', {
+        caseId,
+        orgId: resolvedOrgId,
+        rdsScore,
+        thresholdUsed: crdlDecision.thresholdUsed,
+        isCalibrated: crdlDecision.isCalibrated,
+        shouldDebate: crdlDecision.shouldDebate,
+      })
+    }
 
-    await repository.updateCase(caseId, {
-      topDiagnosis: top?.diagnosisName,
-      topDiagnosisConfidence: top?.confidence,
-    })
+    const top = differential[0]
+    await repository.updateCase(
+      caseId,
+      {
+        pipelineStatus: 'complete',
+        status: 'pending_review',
+        agentOutputs,
+        differential,
+        agentConflicts: debatedConflicts,
+        interAgentAgreement: agreement,
+      },
+      resolvedOrgId
+    )
+
+    await repository.updateCase(
+      caseId,
+      {
+        topDiagnosis: top?.diagnosisName,
+        topDiagnosisConfidence: top?.confidence,
+      },
+      resolvedOrgId
+    )
 
     await generateAlerts(caseRaw, resultsMap, riskScores)
 
@@ -582,12 +634,34 @@ async function runPipelineInner(caseId: string, organizationId?: string): Promis
       orchestratorVersion: ORCHESTRATOR_VERSION,
       durationMs: Date.now() - Date.parse(pipelineStarted),
     })
+
+    // Persist RDS + threshold decision for calibration. Fire-and-forget — never
+    // awaited on the pipeline critical path (Task 3, scaffold).
+    if (resolvedOrgId && crdlDecision) {
+      saveRDSAndRecalibrate(
+        caseId,
+        resolvedOrgId,
+        rdsScore,
+        crdlDecision.shouldDebate,
+        crdlDecision.thresholdUsed,
+        agentsCompleted
+      ).catch((err: Error) => logger.error('saveRDSAndRecalibrate failed', { err }))
+    }
   } catch (error) {
     logger.error('Pipeline failed', {
       caseId,
       error: error instanceof Error ? error.message : String(error),
     })
-    await repository.updateCase(caseId, { pipelineStatus: 'error' })
+    // Only scope-update when we resolved an org; otherwise updateCase would
+    // throw a second (tenant) error and mask the real failure. setPipelineJob
+    // below records the error status regardless (it is not org-scoped).
+    if (resolvedOrgId) {
+      await repository
+        .updateCase(caseId, { pipelineStatus: 'error' }, resolvedOrgId)
+        .catch((err) =>
+          logger.warn('Failed to mark case pipeline as error', { caseId, err: String(err) })
+        )
+    }
     if (pipelineRunId) {
       await repository.updatePipelineRun(pipelineRunId, {
         status: 'error',
