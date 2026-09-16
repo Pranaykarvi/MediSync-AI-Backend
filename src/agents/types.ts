@@ -1,6 +1,8 @@
 import type { AgentId } from '../types/agent'
+import type { NormalizedLab } from '../lib/labs'
 
 export type { AgentId }
+export type { NormalizedLab }
 
 export type AgentStatus = 'idle' | 'queued' | 'running' | 'complete' | 'error'
 
@@ -11,7 +13,7 @@ export interface AgentContext {
   chiefComplaint: string
   language: string
   vitals: VitalsData | null
-  labResults: LabResultData[]
+  labResults: NormalizedLab[]
   medications: string[]
   uploadedDocumentIds: string[]
   /**
@@ -41,15 +43,6 @@ export interface VitalsData {
   weightKg: number | null
   heightCm: number | null
   bmi: number | null
-}
-
-export interface LabResultData {
-  testName: string
-  value: number
-  unit: string
-  referenceMin: number | null
-  referenceMax: number | null
-  status: 'normal' | 'low' | 'high' | 'critical'
 }
 
 export interface PatientHistoryData {

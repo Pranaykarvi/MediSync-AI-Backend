@@ -10,7 +10,6 @@ import type {
   DiagnosisCandidate,
   DrugWarning,
   EvidenceItem,
-  LabResult,
   RiskScores,
   UploadedDocument,
   Vitals,
@@ -18,6 +17,7 @@ import type {
 import type { Patient } from '../types/patient'
 import type { Alert } from '../types/alert'
 import type { AgentContext, AgentResult, UploadedDocumentContext, VitalsData } from './types'
+import { normalizeLabs } from '../lib/labs'
 import * as auditService from '../services/auditService'
 import { shouldTriggerDebate, saveRDSAndRecalibrate } from '../services/crdlThresholdService'
 import {
@@ -123,14 +123,9 @@ async function buildContext(caseData: Case): Promise<AgentContext> {
     chiefComplaint: caseData.chiefComplaint,
     language: caseData.language ?? 'en-IN',
     vitals: latestVitals(caseData.vitals ?? []),
-    labResults: (caseData.labResults ?? []).map((lab: LabResult) => ({
-      testName: lab.name,
-      value: lab.value,
-      unit: lab.unit,
-      referenceMin: lab.referenceMin,
-      referenceMax: lab.referenceMax,
-      status: lab.status,
-    })),
+    // Wizard/OCR lab rows arrive with inconsistent keys, stringified numbers and
+    // blank rows; normalise once here so every agent receives a stable shape.
+    labResults: normalizeLabs(caseData.labResults),
     medications: extractMedications(caseData),
     uploadedDocumentIds: documents.map((d) => d.id),
     uploadedDocuments,
@@ -308,7 +303,7 @@ function computeRiskScores(context: AgentContext, differential: DiagnosisCandida
     deterioration += 15
   }
   for (const lab of context.labResults) {
-    if (lab.status === 'critical') deterioration += 10
+    if (lab.flag === 'critical') deterioration += 10
   }
   if ((differential[0]?.confidence ?? 0) > 0.8) readmission += 5
 

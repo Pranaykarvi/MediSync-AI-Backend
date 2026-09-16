@@ -11,6 +11,7 @@ import { runTemporalAgent } from './temporalAgent'
 import type { BlackboardContext } from './blackboard'
 import type { AgentContext, AgentResult } from './types'
 import { errorResult } from './helpers'
+import { logger } from '../lib/logger'
 
 export interface AgentDefinition {
   id: AgentId
@@ -191,7 +192,13 @@ export async function executeAgent(
       board.write('differential_candidates', result.rawOutput.hypotheses, definition.id)
     }
     return result
-  } catch {
+  } catch (err) {
+    // Log the stack (code frames only — no patient data or lab values) so agent
+    // crashes are diagnosable instead of silently degrading to a fallback result.
+    logger.error('Agent execution failed', {
+      agentId: definition.id,
+      stack: err instanceof Error ? err.stack : String(err),
+    })
     const fallback = definition.fallback(board)
     board.write(`agent:${definition.id}`, fallback, definition.id)
     return fallback

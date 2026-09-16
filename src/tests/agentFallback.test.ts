@@ -106,7 +106,14 @@ describe('agent fallback paths (OpenAI unavailable)', () => {
   })
 
   it('labAgent falls back on OpenAI failure', async () => {
-    const result = await runLabAgent(CTX, null)
+    // Needs at least one lab row — with no lab data the agent deliberately skips.
+    const labCtx = {
+      ...CTX,
+      labResults: [
+        { panel: 'Metabolic', name: 'Glucose', value: 110, unit: 'mg/dL', flag: 'unknown' as const },
+      ],
+    }
+    const result = await runLabAgent(labCtx, null)
     expectFallbackComplete(result)
   })
 
